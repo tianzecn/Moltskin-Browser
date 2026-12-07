@@ -1,0 +1,274 @@
+"""Pack a profile into a portable snapshot for account sync, and apply one to a profile.
+
+A snapshot is a gzip tar with:
+
+``profile.json``
+    The profile configuration in the profile export format plus its extensions.
+``cookies.json``
+    Cookies as plain records. Chromium's cookie database is encrypted with a key held by
+    the operating system of the machine that wrote it, so the files are not portable;
+    the records are written back through ``cookies.write_chromium_cookies`` instead.
+``data/<path>``
+    The same browser state files a full backup keeps (storage, preferences), plus bookmarks.
+``extensions/<id>/<path>``
+    The unpacked extensions assigned to the profile.
+
+The whole snapshot is encrypted on this device before upload (see ``sync_crypto``).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import io
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import shutil
+import tarfile
+from typing import Any, BinaryIO
+
+from . import backup, config, cookies, db, extensions
+
+FORMAT = 1
+MANIFEST = "profile.json"
+COOKIES = "cookies.json"
+DATA_PREFIX = "data/"
+EXTENSIONS_PREFIX = "extensions/"
+MAX_MEMBERS = backup.MAX_BACKUP_MEMBERS
+MAX_UNPACKED_BYTES = backup.MAX_BACKUP_UNCOMPRESSED
+MAX_JSON_BYTES = 64 * 1024 * 1024
+
+EXTENSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+BOOKMARKS = "Default/Bookmarks"
+# Root files describe this installation (and hold the OS-protected cookie key on Windows),
+# and the cookie files only decrypt on the machine that wrote them; cookies travel as records.
+NOT_PORTABLE = frozenset((
+    "Last Version",
+    "Local State",
+    cookies.CHROMIUM_PORTABLE_FILENAME,
+    cookies.PENDING_SESSION_FILENAME,
+    "Default/Cookies",
+    "Default/Cookies-journal",
+    "Default/Network/Cookies",
+    "Default/Network/Cookies-journal",
+))
+
+
+class SnapshotError(ValueError):
+    """The snapshot is malformed, too large, or contains paths outside what a snapshot may hold."""
+
+
+def _portable_files(profile_dir: Path) -> list[tuple[Path, str]]:
+    files = [(path, rel) for path, rel in backup.iter_chromium_state_files(profile_dir) if rel not in NOT_PORTABLE]
+    bookmarks = profile_dir / BOOKMARKS
+    if bookmarks.is_file() and not bookmarks.is_symlink():
+        files.append((bookmarks, BOOKMARKS))
+    return files
+
+
+def _portable_cookies(profile_dir: Path) -> tuple[list[dict[str, Any]], int]:
+    """Stored and pending session cookies, minus partitioned ones Moltskin cannot write back."""
+    merged: dict[tuple[str, str, str], dict[str, Any]] = {}
+    skipped = 0
+    for item in [*cookies.read_chromium_cookies(profile_dir), *cookies.read_pending_session_cookies(profile_dir)]:
+        if item.get("partitionKey") or item.get("isPartitionedAttributeSet") or item.get("originAttributes"):
+            skipped += 1
+            continue
+        merged[(item["domain"], item["path"], item["name"])] = item
+    return list(merged.values()), skipped
+
+
+def _profile_extensions(profile_id: str) -> list[dict[str, Any]]:
+    with db.session() as conn:
+        rows = conn.execute(
+            "SELECT e.id, e.name, e.version, e.description, e.filename, e.size, e.enabled FROM profile_extensions pe "
+            "JOIN extensions e ON e.id = pe.ext_id WHERE pe.profile_id=? ORDER BY e.id",
+            (profile_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def _add_bytes(tar: tarfile.TarFile, name: str, data: bytes) -> None:
+    info = tarfile.TarInfo(name)
+    info.size = len(data)
+    info.mode = 0o600
+    tar.addfile(info, io.BytesIO(data))
+
+
+def pack(profile_id: str, profile_dir: Path, profile: dict[str, Any], host_os: str, out: BinaryIO) -> dict[str, Any]:
+    """Write the snapshot of a stopped profile to ``out``; returns counts for the result message."""
+    ext_rows = _profile_extensions(profile_id)
+    items, skipped_cookies = _portable_cookies(profile_dir)
+    manifest = {
+        "format": FORMAT,
+        "os": host_os,
+        "profile": profile,
+        "extensions": [row for row in ext_rows if extensions.addon_dir(row["id"]).is_dir()],
+    }
+    files = _portable_files(profile_dir)
+    with tarfile.open(fileobj=out, mode="w|gz", format=tarfile.PAX_FORMAT) as tar:
+        _add_bytes(tar, MANIFEST, json.dumps(manifest, ensure_ascii=False).encode("utf-8"))
+        _add_bytes(tar, COOKIES, json.dumps(items, ensure_ascii=False).encode("utf-8"))
+        for path, rel in files:
+            tar.add(path, arcname=DATA_PREFIX + rel, recursive=False)
+        for row in manifest["extensions"]:
+            root = extensions.addon_dir(row["id"])
+            for item in sorted(root.rglob("*")):
+                if item.is_file() and not item.is_symlink():
+                    tar.add(item, arcname=f"{EXTENSIONS_PREFIX}{row['id']}/{item.relative_to(root).as_posix()}",
+                            recursive=False)
+    return {
+        "files": len(files),
+        "cookies": len(items),
+        "skipped_cookies": skipped_cookies,
+        "extensions": len(manifest["extensions"]),
+    }
+
+
+@dataclass
+class Snapshot:
+    """A snapshot unpacked into ``root`` and checked; nothing has been applied yet."""
+
+    root: Path
+    manifest: dict[str, Any]
+    cookies: list[dict[str, Any]]
+    data_files: list[str] = field(default_factory=list)
+
+    @property
+    def os(self) -> str:
+        return str(self.manifest.get("os") or "")
+
+    @property
+    def profile(self) -> dict[str, Any]:
+        return self.manifest["profile"]
+
+    @property
+    def extensions(self) -> list[dict[str, Any]]:
+        return self.manifest["extensions"]
+
+
+def _member_target(name: str) -> tuple[str, str]:
+    """Classify a member name, rejecting anything a snapshot may not contain."""
+    path = PurePosixPath(name)
+    if path.is_absolute() or any(part in ("", ".", "..") for part in path.parts) or "\\" in name:
+        raise SnapshotError(f"快照包含不安全的路径：{name}")
+    if name in (MANIFEST, COOKIES):
+        return "json", name
+    if name.startswith(DATA_PREFIX):
+        rel = name[len(DATA_PREFIX):]
+        if rel in NOT_PORTABLE or not (rel == BOOKMARKS or backup.is_allowed_chromium_restore_rel(rel)):
+            raise SnapshotError(f"快照包含不允许恢复的文件：{rel}")
+        return "data", rel
+    if name.startswith(EXTENSIONS_PREFIX):
+        ext_id, _, rest = name[len(EXTENSIONS_PREFIX):].partition("/")
+        if not EXTENSION_ID_RE.match(ext_id) or not rest:
+            raise SnapshotError(f"快照中的扩展路径不合法：{name}")
+        return "extension", name[len(EXTENSIONS_PREFIX):]
+    raise SnapshotError(f"快照包含未知内容：{name}")
+
+
+def unpack(source: Path, root: Path) -> Snapshot:
+    """Extract ``source`` into the empty directory ``root`` and validate it."""
+    total = 0
+    members = 0
+    data_files: list[str] = []
+    try:
+        with tarfile.open(source, mode="r|gz") as tar:
+            for member in tar:
+                members += 1
+                if members > MAX_MEMBERS:
+                    raise SnapshotError("快照包含的文件过多")
+                if not member.isreg():
+                    raise SnapshotError(f"快照包含非普通文件：{member.name}")
+                kind, rel = _member_target(member.name)
+                total += member.size
+                if total > MAX_UNPACKED_BYTES or (kind == "json" and member.size > MAX_JSON_BYTES):
+                    raise SnapshotError("快照解压后过大")
+                target = root / kind / rel
+                target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                handle = tar.extractfile(member)
+                if handle is None:
+                    raise SnapshotError(f"无法读取快照中的文件：{member.name}")
+                with handle, target.open("xb") as dst:
+                    shutil.copyfileobj(handle, dst, 1024 * 1024)
+                if kind == "data":
+                    data_files.append(rel)
+    except (tarfile.TarError, EOFError, OSError) as exc:
+        if isinstance(exc, FileExistsError):
+            raise SnapshotError("快照包含重复的文件") from exc
+        raise SnapshotError(f"快照无法解开：{exc}") from exc
+
+    try:
+        manifest = json.loads((root / "json" / MANIFEST).read_text(encoding="utf-8"))
+        cookie_items = json.loads((root / "json" / COOKIES).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise SnapshotError("快照缺少环境配置或 Cookie 清单") from exc
+    if not isinstance(manifest, dict) or manifest.get("format") != FORMAT:
+        raise SnapshotError("快照格式版本不受支持，请先升级 Moltskin")
+    if not isinstance(manifest.get("profile"), dict) or not isinstance(cookie_items, list):
+        raise SnapshotError("快照中的环境配置格式不正确")
+    ext_rows = manifest.get("extensions")
+    if not isinstance(ext_rows, list) or any(
+        not isinstance(row, dict) or not EXTENSION_ID_RE.match(str(row.get("id") or "")) for row in ext_rows
+    ):
+        raise SnapshotError("快照中的扩展列表格式不正确")
+    for row in ext_rows:
+        if not (root / "extension" / row["id"] / "manifest.json").is_file():
+            raise SnapshotError(f"快照缺少扩展「{row.get('name') or row['id']}」的文件")
+    return Snapshot(root=root, manifest=manifest, cookies=cookie_items, data_files=data_files)
+
+
+def apply(snapshot: Snapshot, profile_id: str, profile_dir: Path) -> dict[str, Any]:
+    """Replace the profile's portable browser state, cookies and extensions with the snapshot's.
+
+    The caller holds the profile's data reservation, so the browser is not running.
+    """
+    # Cookies go first: malformed records are rejected before any file is replaced.
+    written = cookies.write_chromium_cookies(profile_dir, snapshot.cookies, mode="replace")
+    for path, _rel in _portable_files(profile_dir):
+        path.unlink(missing_ok=True)
+    (profile_dir / "Default" / "Bookmarks.bak").unlink(missing_ok=True)
+    for rel in snapshot.data_files:
+        target = profile_dir.joinpath(*rel.split("/"))
+        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.replace(snapshot.root / "data" / rel, target)
+    installed = _apply_extensions(snapshot, profile_id)
+    return {"files": len(snapshot.data_files), "cookies": written["applied"], "extensions_installed": installed}
+
+
+def _apply_extensions(snapshot: Snapshot, profile_id: str) -> int:
+    """Install extensions this machine does not have yet, then assign exactly the snapshot's set."""
+    installed = 0
+    with db.session() as conn:
+        known = {row["id"] for row in conn.execute("SELECT id FROM extensions").fetchall()}
+    for row in snapshot.extensions:
+        if row["id"] in known:
+            continue
+        target = extensions.addon_dir(row["id"])
+        shutil.rmtree(target, ignore_errors=True)
+        shutil.copytree(snapshot.root / "extension" / row["id"], target)
+        with db.session() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO extensions(id, name, version, description, filename, size, enabled, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (row["id"], str(row.get("name") or row["id"])[:80], str(row.get("version") or "")[:40],
+                 str(row.get("description") or "")[:200], str(row.get("filename") or "")[:200],
+                 int(row.get("size") or 0), int(bool(row.get("enabled", True))), db.now()),
+            )
+        installed += 1
+    with db.session() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("DELETE FROM profile_extensions WHERE profile_id=?", (profile_id,))
+        conn.executemany(
+            "INSERT INTO profile_extensions(profile_id, ext_id) VALUES (?, ?)",
+            [(profile_id, row["id"]) for row in snapshot.extensions],
+        )
+    return installed
+
+
+def staging_dir() -> Path:
+    """A private scratch directory on the data volume, so applying files is a rename."""
+    path = config.DATA_DIR / "tmp"
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return path

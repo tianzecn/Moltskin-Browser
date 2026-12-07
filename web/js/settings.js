@@ -201,6 +201,7 @@ async function loadSettings() {
     loadUpdateStatus();
     loadKernels();
     loadAgentSkills();
+    loadCloudAccount();
   } catch (err) {
     toast(err.message, true);
   }

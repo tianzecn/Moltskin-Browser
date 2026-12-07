@@ -345,6 +345,83 @@
             </div>
           </div>
 
+          <div class="panel" style="grid-column: 1 / -1" id="cloudPanel">
+            <div class="panel-head st-panel-head">
+              <span>账号同步</span>
+              <span class="st-panel-sub">端到端加密，服务器只保存密文</span>
+            </div>
+            <div class="panel-body">
+              <p class="cloud-notice" id="cloudNotice" role="status" hidden></p>
+
+              <form class="cloud-form" id="cloudForm" novalidate hidden>
+                <div class="segmented cloud-modes" id="cloudModes" aria-label="账号操作">
+                  <button type="button" class="active" data-cloud-mode="login" aria-pressed="true">登录</button>
+                  <button type="button" data-cloud-mode="register" aria-pressed="false">邀请码注册</button>
+                  <button type="button" data-cloud-mode="recover" aria-pressed="false">忘记密码</button>
+                </div>
+                <p class="st-row-desc" id="cloudModeHint">登录同一个账号的设备可以互相上传、下载环境。</p>
+                <div class="cloud-fields">
+                  <label class="cloud-field" data-cloud-modes="register">
+                    <span class="st-row-label">邀请码</span>
+                    <span class="st-input-box"><input id="cloudInvite" autocomplete="off" spellcheck="false" placeholder="MSK-XXXXXX-XXXXXX"></span>
+                  </label>
+                  <label class="cloud-field">
+                    <span class="st-row-label">邮箱</span>
+                    <span class="st-input-box"><input id="cloudEmail" type="email" autocomplete="username" spellcheck="false"></span>
+                  </label>
+                  <label class="cloud-field" data-cloud-modes="login register">
+                    <span class="st-row-label">密码</span>
+                    <span class="st-input-box"><input id="cloudPassword" type="password" autocomplete="current-password"></span>
+                  </label>
+                  <label class="cloud-field" data-cloud-modes="recover">
+                    <span class="st-row-label">恢复码</span>
+                    <span class="st-input-box"><input id="cloudRecoveryCode" autocomplete="off" spellcheck="false"></span>
+                  </label>
+                  <label class="cloud-field" data-cloud-modes="recover">
+                    <span class="st-row-label">新密码</span>
+                    <span class="st-input-box"><input id="cloudNewPassword" type="password" autocomplete="new-password"></span>
+                  </label>
+                </div>
+                <details class="cloud-server">
+                  <summary>同步服务器</summary>
+                  <span class="st-input-box"><input id="cloudServer" type="url" spellcheck="false" aria-label="同步服务器地址"></span>
+                </details>
+                <div class="cloud-actions">
+                  <button class="btn primary" type="submit" id="cloudSubmit">登录</button>
+                </div>
+              </form>
+
+              <div class="cloud-recovery" id="cloudRecovery" hidden>
+                <span class="st-row-label">保存恢复码</span>
+                <p class="st-row-desc">忘记密码时只能用恢复码重置密码。恢复码只显示这一次，服务器也无法替你找回。</p>
+                <div class="cloud-code mono" id="cloudRecoveryValue" data-no-i18n></div>
+                <div class="cloud-actions">
+                  <button class="btn small" type="button" id="cloudCopyCode">复制</button>
+                  <label class="cloud-check"><input type="checkbox" id="cloudCodeSaved"> 我已妥善保存</label>
+                  <button class="btn small primary" type="button" id="cloudCodeDone" disabled>完成</button>
+                </div>
+              </div>
+
+              <div class="cloud-account" id="cloudAccount" hidden>
+                <div class="cloud-head">
+                  <div class="st-row-info">
+                    <span class="st-row-label" id="cloudWho" data-no-i18n></span>
+                    <span class="st-row-desc" id="cloudWhere"></span>
+                  </div>
+                  <div class="cloud-actions">
+                    <button class="btn small" type="button" id="cloudRefresh">刷新</button>
+                    <button class="btn small" type="button" id="cloudLogout">退出登录</button>
+                  </div>
+                </div>
+                <div class="cloud-usage">
+                  <div class="km-prog-track"><div class="km-prog-fill" id="cloudUsageFill"></div></div>
+                  <div class="km-prog-meta" id="cloudUsageText"></div>
+                </div>
+                <div class="km-list" id="cloudList" aria-live="polite"></div>
+              </div>
+            </div>
+          </div>
+
           <div class="panel">
             <div class="panel-head">数据</div>
             <div class="panel-body">

@@ -316,6 +316,38 @@ curl -X POST .../profiles/pf_a/sync-to -H "Authorization: Bearer $TOKEN" \
 part names to copy data into the new profile. Without it, the copy starts with an
 empty browser directory and no extensions. If copying fails, the new profile is removed.
 
+## Account sync
+
+Sign in to a sync server to move profiles between your devices. Everything is encrypted
+on the device before upload; the server stores ciphertext and never sees the password.
+Registration needs an invite code from the server administrator. The recovery code
+returned by `register` is shown once; without it a forgotten password cannot be reset.
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/cloud/account` | Sign-in state, server, device name and storage usage |
+| POST | `/cloud/register` | `{"server_url", "invite_code", "email", "password"}` → account and `recovery_code` |
+| POST | `/cloud/login` | `{"server_url", "email", "password"}` |
+| POST | `/cloud/recover` | `{"server_url", "email", "recovery_code", "new_password"}`; other devices are signed out |
+| POST | `/cloud/logout` | Sign out here; `server_signed_out` is false when the server was unreachable |
+| GET | `/cloud/profiles` | Profiles in the cloud with `state`: `synced`, `cloud_newer`, `not_downloaded`, `unreadable` |
+| POST | `/cloud/profiles/{id}/upload` | Upload this device's copy; `{"force": true}` overwrites a newer cloud revision |
+| POST | `/cloud/profiles/{id}/download` | Create or overwrite the local copy; `{"confirm_cross_os": true}` for another OS |
+| DELETE | `/cloud/profiles/{id}` | Remove the cloud copy; the local profile stays |
+
+A snapshot holds the profile configuration (including the proxy password), cookies,
+LocalStorage/IndexedDB and other browser state a backup keeps, bookmarks, and the
+assigned extensions. Cookies travel as records rather than Chromium's cookie file,
+which only decrypts on the machine that wrote it.
+
+The profile must be stopped to upload or download. Each device remembers the cloud
+revision it last synced: uploading on top of a newer revision returns `409
+REVISION_CONFLICT`, and a profile another device is using returns `409 PROFILE_IN_USE`.
+A profile last uploaded from another operating system returns `409
+CROSS_OS_CONFIRM_REQUIRED` until the download is confirmed, because system fonts and
+voices will differ. If the server reports the device as signed out, the local sign-in
+is cleared and requests return `401 CLOUD_SIGNED_OUT`.
+
 ## Backup / restore
 
 | Method | Path | Description |

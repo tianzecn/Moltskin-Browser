@@ -2126,6 +2126,7 @@ function openDetail(id, initialFocus = null) {
   loadDetailExtensions(id);
   loadCookieSummary(id);
   loadStateSize(id);
+  loadCloudDetail(id);
 }
 
 async function runVerify(id) {

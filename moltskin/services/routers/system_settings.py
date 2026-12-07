@@ -26,6 +26,7 @@ from platforms import current as host_platform
 from ..core import agent as side_agent
 from ..core import config, db, launcher
 from ..core.proxy_settings import chromium_proxy_server
+from ..core.secret_store import encrypt
 from ..core.security import get_token
 
 router = APIRouter()
@@ -94,7 +95,8 @@ def export_selected_profiles(selection: ProfileSelection):
     return _profile_export(selection.ids)
 
 
-def _profile_export(ids: list[str] | None = None):
+def profile_export_items(ids: list[str] | None = None) -> list[dict[str, Any]]:
+    """Profiles in the export format (without proxy passwords), in creation order."""
     query = """
         SELECT p.*, g.name AS group_name, px.name AS proxy_name,
                px.protocol, px.host, px.port, px.username
@@ -174,6 +176,11 @@ def _profile_export(ids: list[str] | None = None):
                 else None,
             }
         )
+    return items
+
+
+def _profile_export(ids: list[str] | None = None):
+    items = profile_export_items(ids)
     version = 1
     if any(
         item["geolocation"] in ("auto", "custom")
@@ -254,109 +261,141 @@ def _read_import_profile(raw: Any):
     return item
 
 
-def _store_import_profile(item: Any) -> str:
+def _import_refs(
+    conn: sqlite3.Connection, item: Any, ts: str, *, proxy_password: bool = False
+) -> tuple[str | None, str | None]:
+    """Find or create the group and proxy an imported profile names; the caller holds the write lock.
+
+    A shared profile file never sets a proxy password. Account sync passes ``proxy_password``
+    because its snapshots are end-to-end encrypted within the account.
+    """
+    from ..core import main as _main
+
+    group_id = None
+    group_name = (item.group or "").strip()
+    if group_name:
+        group = conn.execute("SELECT id FROM groups WHERE name=?", (group_name,)).fetchone()
+        if group:
+            group_id = group["id"]
+        else:
+            group_id = _main.new_id("grp")
+            conn.execute(
+                "INSERT INTO groups(id, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                (group_id, group_name, ts, ts),
+            )
+
+    proxy_id = None
+    proxy = item.proxy
+    if proxy is not None:
+        match = conn.execute(
+            "SELECT id FROM proxies WHERE protocol=? AND host=? AND port=? AND COALESCE(username,'')=? "
+            "ORDER BY (name=?) DESC, id LIMIT 1",
+            (proxy.protocol, proxy.host, proxy.port, proxy.username or "", proxy.name or proxy.host),
+        ).fetchone()
+        if match:
+            proxy_id = match["id"]
+        else:
+            proxy_id = _main.new_id("px")
+            conn.execute(
+                "INSERT INTO proxies(id, name, protocol, host, port, username, password, status, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, 'unchecked', ?, ?)",
+                (proxy_id, proxy.name or proxy.host, proxy.protocol, proxy.host, proxy.port, proxy.username,
+                 encrypt(proxy.password or "") if proxy_password else "", ts, ts),
+            )
+
+    if proxy_id:
+        _main._check_chromium_proxy(conn, proxy_id)
+    return group_id, proxy_id
+
+
+def _import_columns(item: Any) -> dict[str, Any]:
+    """Profile columns taken from an imported profile, apart from identity, name and references."""
+    return {
+        "tags": json.dumps(item.tags, ensure_ascii=False),
+        "remark": item.remark,
+        "fingerprint": json.dumps(item.fingerprint, ensure_ascii=False),
+        "headless": int(item.headless),
+        "engine": "chromium",
+        "chromium_version": item.chromium_version,
+        "local_fonts": item.local_fonts,
+        "media_capture": item.media_capture,
+        "geolocation": item.geolocation,
+        "geolocation_latitude": item.geolocation_latitude,
+        "geolocation_longitude": item.geolocation_longitude,
+        "geolocation_accuracy": float(item.geolocation_accuracy or 0),
+        "webrtc_policy": item.webrtc_policy,
+        "startup_page": item.startup_page,
+        "startup_urls": json.dumps(item.startup_urls, ensure_ascii=False),
+        "block_images": int(item.block_images),
+        "chromium_js_heap_mb": item.chromium_js_heap_mb,
+        "chromium_mute_audio": int(item.chromium_mute_audio),
+        "chromium_renderer_limit": item.chromium_renderer_limit,
+        "chromium_hardware_concurrency": item.chromium_hardware_concurrency,
+        "chromium_device_memory": item.chromium_device_memory,
+        "browser_language": item.browser_language,
+        "browser_timezone": item.browser_timezone,
+        "browser_window_size": item.browser_window_size,
+        "chromium_screen": item.chromium_screen,
+        "chromium_platform": item.chromium_platform,
+        "chromium_webgl": item.chromium_webgl,
+        "chromium_canvas_noise": int(item.chromium_canvas_noise),
+        "chromium_audio_noise": int(item.chromium_audio_noise),
+        "chromium_user_agent": item.chromium_user_agent,
+        "preview_platform": item.preview_platform,
+        "preview_platform_version": item.preview_platform_version,
+        "preview_architecture": item.preview_architecture,
+        "canvas_readback": item.canvas_readback,
+        "webgl_debug_info": item.webgl_debug_info,
+        "hardware_reporting": item.hardware_reporting,
+    }
+
+
+def _store_import_profile(item: Any, profile_id: str | None = None, *, proxy_password: bool = False) -> str:
+    """Create a profile from an imported one; account sync passes the id it has on other devices."""
     from ..core import main as _main
 
     ts = db.now()
-    profile_id = _main.new_id("pf")
+    profile_id = profile_id or _main.new_id("pf")
     user_data_dir = config.PROFILES_DIR / profile_id
+    values = {
+        "id": profile_id,
+        "os": "native",
+        "user_data_dir": str(user_data_dir),
+        "status": "ready",
+        "created_at": ts,
+        "updated_at": ts,
+        **_import_columns(item),
+    }
     with ExitStack() as cleanup:
         with db.session() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            name = db.available_profile_name(conn, item.name)
-
-            group_id = None
-            group_name = (item.group or "").strip()
-            if group_name:
-                group = conn.execute("SELECT id FROM groups WHERE name=?", (group_name,)).fetchone()
-                if group:
-                    group_id = group["id"]
-                else:
-                    group_id = _main.new_id("grp")
-                    conn.execute(
-                        "INSERT INTO groups(id, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
-                        (group_id, group_name, ts, ts),
-                    )
-
-            proxy_id = None
-            proxy = item.proxy
-            if proxy is not None:
-                match = conn.execute(
-                    "SELECT id FROM proxies WHERE protocol=? AND host=? AND port=? AND COALESCE(username,'')=? "
-                    "ORDER BY (name=?) DESC, id LIMIT 1",
-                    (proxy.protocol, proxy.host, proxy.port, proxy.username or "", proxy.name or proxy.host),
-                ).fetchone()
-                if match:
-                    proxy_id = match["id"]
-                else:
-                    proxy_id = _main.new_id("px")
-                    conn.execute(
-                        "INSERT INTO proxies(id, name, protocol, host, port, username, password, status, created_at, updated_at) "
-                        "VALUES (?, ?, ?, ?, ?, ?, '', 'unchecked', ?, ?)",
-                        (proxy_id, proxy.name or proxy.host, proxy.protocol, proxy.host, proxy.port, proxy.username, ts, ts),
-                    )
-
-            if proxy_id:
-                _main._check_chromium_proxy(conn, proxy_id)
+            values["name"] = db.available_profile_name(conn, item.name)
+            values["group_id"], values["proxy_id"] = _import_refs(conn, item, ts, proxy_password=proxy_password)
             conn.execute(
-                "INSERT INTO profiles(id, name, group_id, proxy_id, tags, remark, os, fingerprint, "
-                "user_data_dir, headless, status, created_at, updated_at, engine, chromium_version, local_fonts, media_capture, "
-                "geolocation, geolocation_latitude, geolocation_longitude, geolocation_accuracy, webrtc_policy, "
-                "startup_page, startup_urls, block_images, chromium_js_heap_mb, chromium_mute_audio, chromium_renderer_limit, "
-                "chromium_hardware_concurrency, chromium_device_memory, "
-                "browser_language, browser_timezone, browser_window_size, chromium_screen, chromium_platform, chromium_webgl, chromium_canvas_noise, chromium_audio_noise, chromium_user_agent, "
-                "preview_platform, preview_platform_version, preview_architecture, canvas_readback, webgl_debug_info, hardware_reporting) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    profile_id,
-                    name,
-                    group_id,
-                    proxy_id,
-                    json.dumps(item.tags, ensure_ascii=False),
-                    item.remark,
-                    "native",
-                    json.dumps(item.fingerprint, ensure_ascii=False),
-                    str(user_data_dir),
-                    int(item.headless),
-                    ts,
-                    ts,
-                    "chromium",
-                    item.chromium_version,
-                    item.local_fonts,
-                    item.media_capture,
-                    item.geolocation,
-                    item.geolocation_latitude,
-                    item.geolocation_longitude,
-                    float(item.geolocation_accuracy or 0),
-                    item.webrtc_policy,
-                    item.startup_page,
-                    json.dumps(item.startup_urls, ensure_ascii=False),
-                    int(item.block_images),
-                    item.chromium_js_heap_mb,
-                    int(item.chromium_mute_audio),
-                    item.chromium_renderer_limit,
-                    item.chromium_hardware_concurrency,
-                    item.chromium_device_memory,
-                    item.browser_language,
-                    item.browser_timezone,
-                    item.browser_window_size,
-                    item.chromium_screen,
-                    item.chromium_platform,
-                    item.chromium_webgl,
-                    int(item.chromium_canvas_noise),
-                    int(item.chromium_audio_noise),
-                    item.chromium_user_agent,
-                    item.preview_platform,
-                    item.preview_platform_version,
-                    item.preview_architecture,
-                    item.canvas_readback,
-                    item.webgl_debug_info,
-                    item.hardware_reporting,
-                ),
+                f"INSERT INTO profiles({', '.join(values)}) VALUES ({', '.join('?' for _ in values)})",
+                tuple(values.values()),
             )
             user_data_dir.mkdir(mode=0o700)
             cleanup.callback(user_data_dir.rmdir)
         cleanup.pop_all()
+    return values["name"]
+
+
+def _update_import_profile(profile_id: str, item: Any, *, proxy_password: bool = False) -> str:
+    """Overwrite an existing profile's configuration with an imported one; returns its name."""
+    ts = db.now()
+    with db.session() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT name FROM profiles WHERE id=?", (profile_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, detail={"code": "PROFILE_NOT_FOUND", "message": "环境不存在"})
+        name = row["name"] if item.name == row["name"] else db.available_profile_name(conn, item.name)
+        group_id, proxy_id = _import_refs(conn, item, ts, proxy_password=proxy_password)
+        values = {"name": name, "group_id": group_id, "proxy_id": proxy_id, **_import_columns(item), "updated_at": ts}
+        conn.execute(
+            f"UPDATE profiles SET {', '.join(f'{column}=?' for column in values)} WHERE id=?",
+            (*values.values(), profile_id),
+        )
     return name
 
 

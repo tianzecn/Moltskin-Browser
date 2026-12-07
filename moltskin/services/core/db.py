@@ -196,6 +196,27 @@ CREATE TABLE IF NOT EXISTS profile_extensions (
   PRIMARY KEY (profile_id, ext_id)
 );
 
+-- Account sync: the signed-in account (one per installation). The device token and the
+-- workspace key are encrypted with secret_store and never leave this table in plain text.
+CREATE TABLE IF NOT EXISTS cloud_account (
+  id            INTEGER PRIMARY KEY CHECK (id = 1),
+  server_url    TEXT NOT NULL,
+  email         TEXT NOT NULL,
+  device_id     TEXT NOT NULL,
+  device_name   TEXT NOT NULL DEFAULT '',
+  workspace_id  TEXT NOT NULL,
+  device_token  TEXT NOT NULL,
+  workspace_key TEXT NOT NULL,
+  signed_in_at  TEXT NOT NULL
+);
+
+-- The cloud revision each local profile was last uploaded or downloaded at.
+CREATE TABLE IF NOT EXISTS cloud_profiles (
+  profile_id TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
+  revision   INTEGER NOT NULL CHECK (revision >= 1),
+  synced_at  TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS schedules (
   id               TEXT PRIMARY KEY,
   name             TEXT NOT NULL,

@@ -60,7 +60,7 @@ def _copy_database(source: Path, destination: Path) -> None:
             src.backup(dst)
 
 
-def _iter_chromium_state_files(base: Path) -> Iterator[tuple[Path, str]]:
+def iter_chromium_state_files(base: Path) -> Iterator[tuple[Path, str]]:
     if not base.is_dir() or base.is_symlink():
         return
     root = base.resolve()
@@ -94,7 +94,7 @@ def _iter_chromium_state_files(base: Path) -> Iterator[tuple[Path, str]]:
             yield item, f"Default/{dir_name}/{rel.as_posix()}"
 
 
-def _is_allowed_chromium_restore_rel(rel_posix: str) -> bool:
+def is_allowed_chromium_restore_rel(rel_posix: str) -> bool:
     if rel_posix in CHROMIUM_ROOT_STATE_FILES:
         return True
     if not rel_posix.startswith("Default/"):
@@ -156,7 +156,7 @@ def _write_archive(workdir: Path, include_profiles: bool) -> Path:
                 if profile.get("purge_started"):
                     continue
                 base = config.profile_directory(profile["id"])
-                for file_path, rel_arc in _iter_chromium_state_files(base):
+                for file_path, rel_arc in iter_chromium_state_files(base):
                     zf.write(file_path, f"profiles/{profile['id']}/{rel_arc}")
 
         zf.writestr(
@@ -377,7 +377,7 @@ def restore(archive: bytes) -> dict[str, Any]:
                     if not item.is_file():
                         continue
                     rel_posix = item.relative_to(profile_dir).as_posix()
-                    if not _is_allowed_chromium_restore_rel(rel_posix):
+                    if not is_allowed_chromium_restore_rel(rel_posix):
                         continue
                     out = dest / item.relative_to(profile_dir)
                     out.parent.mkdir(parents=True, exist_ok=True)

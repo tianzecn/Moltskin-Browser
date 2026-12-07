@@ -380,6 +380,30 @@ class MoltskinClient:
             "POST", f"/profiles/{source_id}/sync-to", json={"target_ids": target_ids, "parts": parts}
         )
 
+    def cloud_account(self) -> dict[str, Any]:
+        return self._request("GET", "/cloud/account")
+
+    def cloud_login(self, email: str, password: str, server_url: str | None = None) -> dict[str, Any]:
+        payload: dict[str, Any] = {"email": email, "password": password}
+        if server_url:
+            payload["server_url"] = server_url
+        return self._request("POST", "/cloud/login", json=payload)
+
+    def cloud_logout(self) -> dict[str, Any]:
+        return self._request("POST", "/cloud/logout")
+
+    def cloud_profiles(self) -> dict[str, Any]:
+        return self._request("GET", "/cloud/profiles")
+
+    def cloud_upload(self, profile_id: str, force: bool = False) -> dict[str, Any]:
+        """Upload a stopped profile; ``force`` overwrites a newer revision from another device."""
+        return self._request("POST", f"/cloud/profiles/{profile_id}/upload", json={"force": force})
+
+    def cloud_download(self, profile_id: str, confirm_cross_os: bool = False) -> dict[str, Any]:
+        return self._request(
+            "POST", f"/cloud/profiles/{profile_id}/download", json={"confirm_cross_os": confirm_cross_os}
+        )
+
     def download_backup(self, include_profiles: bool = False) -> bytes:
         response = self._client.get(
             "/backup", params={"include_profiles": "true" if include_profiles else "false"}
