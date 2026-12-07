@@ -40,7 +40,7 @@
 | 清单项 | 自编 Chromium 的情况 |
 |---|---|
 | Page Agent 主世界隔离、frame 执行上下文泄漏 | **Python 控制层实现**（`moltskin/services/core/cdp.py`）：页面级控制与 MCP 工具通过 `127.0.0.1` 私有 `DevToolsActivePort` 连接，避免调用 `Runtime.enable` / `Debugger.enable` / `Console.enable`；DOM 快照运行在 `Page.createIsolatedWorld` 隔离世界，点击/输入通过 CDP `Input` 域派发事件。[MCP 页面控制回归](../tests/test_mcp_page_control.py) |
-| `navigator.webdriver` 与自动化提示栏 | **C++ 内核补丁实现**（`0010-cdp-and-automation-stealth.patch`，92 行，2 个文件）配合 `--moltskin-hide-webdriver` 在 Blink/Content 层关闭 `AutomationControlled` 与自动化提示条，不是另一套底层输入栈。即使开启 `--remote-debugging-port=0` 或通过 Playwright/CDP 启动，主线程与 Worker 读取均为 `false`。[实机回归](../tests/test_chromium_webdriver.py) · [CDP 控制回归](../tests/test_mcp_page_control.py) |
+| `navigator.webdriver` 与自动化提示栏 | **C++ 内核补丁实现**（`0010-cdp-and-automation-stealth.patch`，30 行，1 个文件）配合 `--moltskin-hide-webdriver` 在 Blink/Content 层关闭 `AutomationControlled` 与自动化提示条，不是另一套底层输入栈。即使开启 `--remote-debugging-port=0` 或通过 Playwright/CDP 启动，主线程与 Worker 读取均为 `false`。[实机回归](../tests/test_chromium_webdriver.py) · [CDP 控制回归](../tests/test_mcp_page_control.py) |
 | 无头模式指针类型一致性 | Moltskin Chromium 尚无有头与无头指针行为的专项对照。 |
 | 缩放与 meta viewport 兼容性 | 当前 Chromium 补丁集没有对应变更，缩放与视口兼容性未单独验收。 |
 | 非默认屏幕与窗口尺寸 | 两个环境可分别选择启动时的窗口外框尺寸，见[双窗口实机回归](../tests/test_chromium_region.py)；Chromium 窗口还可单独设置虚拟屏幕尺寸、色深和像素比，见[屏幕回归](../tests/test_chromium_screen.py)。 |

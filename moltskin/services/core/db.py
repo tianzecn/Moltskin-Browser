@@ -36,6 +36,11 @@ CREATE TABLE IF NOT EXISTS groups (
   updated_at  TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS profile_modules (
+  profile_id  TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
+  module      TEXT NOT NULL DEFAULT ''
+);
+
 CREATE TABLE IF NOT EXISTS proxies (
   id              TEXT PRIMARY KEY,
   name            TEXT NOT NULL,
@@ -107,6 +112,7 @@ CREATE TABLE IF NOT EXISTS profiles (
   hibernated_at    TEXT,
   store_guard_enabled INTEGER NOT NULL DEFAULT 0 CHECK (store_guard_enabled IN (0,1)),
   bound_exit_ip    TEXT NOT NULL DEFAULT '',
+  sort_order       INTEGER NOT NULL DEFAULT 0,
   browser_version  TEXT,
   fingerprint      TEXT NOT NULL DEFAULT '{}',
   user_data_dir    TEXT NOT NULL,
@@ -638,6 +644,9 @@ def init_db() -> None:
             )
         ensure_default_groups(conn)
         ensure_default_social_profiles(conn)
+        ensure_profile_modules(conn)
+        ensure_default_collect_window(conn)
+        ensure_default_module_presets(conn)
 
 
 DEFAULT_STARTER_GROUPS: tuple[tuple[str, str, int], ...] = (
@@ -750,6 +759,329 @@ DEFAULT_STARTER_SOCIAL_PROFILES: tuple[dict[str, Any], ...] = (
         "remark": "Telegram 订阅频道与群组广播环境",
     },
 )
+
+DEFAULT_STARTER_AI_PROFILES: tuple[dict[str, Any], ...] = (
+    {
+        "id": "pf_starter_ai_01",
+        "name": "ChatGPT · 防封稳定窗",
+        "social_platform": "chatgpt",
+        "tags": ["AI 网页", "防封稳定"],
+        "startup_url": "https://chatgpt.com/",
+        "remark": "ChatGPT 独立指纹与会话稳定环境",
+    },
+    {
+        "id": "pf_starter_ai_02",
+        "name": "Claude · 防封稳定窗",
+        "social_platform": "claude",
+        "tags": ["AI 网页", "防封稳定"],
+        "startup_url": "https://claude.ai/new",
+        "remark": "Claude 独立指纹与防降智稳定环境",
+    },
+    {
+        "id": "pf_starter_ai_03",
+        "name": "Gemini · 防封稳定窗",
+        "social_platform": "gemini",
+        "tags": ["AI 网页", "防封稳定"],
+        "startup_url": "https://gemini.google.com/app",
+        "remark": "Google Gemini 独立登录与工作环境",
+    },
+    {
+        "id": "pf_starter_ai_04",
+        "name": "DeepSeek · 对话稳定窗",
+        "social_platform": "deepseek",
+        "tags": ["AI 网页"],
+        "startup_url": "https://chat.deepseek.com/",
+        "remark": "DeepSeek 网页版独立会话环境",
+    },
+    {
+        "id": "pf_starter_ai_05",
+        "name": "Perplexity · 检索研究窗",
+        "social_platform": "perplexity",
+        "tags": ["AI 网页", "检索"],
+        "startup_url": "https://www.perplexity.ai/",
+        "remark": "Perplexity AI 调研与资料检索环境",
+    },
+    {
+        "id": "pf_starter_ai_06",
+        "name": "Grok · 实时洞察窗",
+        "social_platform": "grok",
+        "tags": ["AI 网页"],
+        "startup_url": "https://grok.com/",
+        "remark": "Grok 实时热点与对话环境",
+    },
+)
+
+DEFAULT_STARTER_ECOMMERCE_PROFILES: tuple[dict[str, Any], ...] = (
+    {
+        "id": "pf_starter_ecom_01",
+        "name": "Amazon · 卖家中心模版",
+        "social_platform": "amazon",
+        "tags": ["跨境电商", "店铺模版"],
+        "startup_url": "https://sellercentral.amazon.com/",
+        "remark": "Amazon 独立店铺防关联环境模版（建议绑定固定住宅 IP）",
+    },
+    {
+        "id": "pf_starter_ecom_02",
+        "name": "TikTok Shop · 卖家中心模版",
+        "social_platform": "tiktok_shop",
+        "tags": ["跨境电商", "店铺模版"],
+        "startup_url": "https://seller-us.tiktok.com/",
+        "remark": "TikTok Shop 独立店铺运营环境模版",
+    },
+    {
+        "id": "pf_starter_ecom_03",
+        "name": "Shopify · 独立站后台模版",
+        "social_platform": "shopify",
+        "tags": ["跨境电商", "独立站"],
+        "startup_url": "https://admin.shopify.com/",
+        "remark": "Shopify 独立站后台管理与投放环境模版",
+    },
+    {
+        "id": "pf_starter_ecom_04",
+        "name": "Shopee · 店铺运营模版",
+        "social_platform": "shopee",
+        "tags": ["跨境电商", "店铺模版"],
+        "startup_url": "https://seller.shopee.com/",
+        "remark": "Shopee 跨境店铺独立登录环境模版",
+    },
+)
+
+
+PROFILE_MODULES: tuple[str, ...] = ("social", "ai_web", "ecommerce", "scraper")
+_MODULE_SOCIAL = {"x", "tiktok", "instagram", "facebook", "reddit", "youtube", "discord", "linkedin", "telegram", "pinterest"}
+_MODULE_AI = {"chatgpt", "claude", "gemini", "grok", "perplexity", "deepseek"}
+_MODULE_SHOP = {"amazon", "tiktok_shop", "shopify", "shopee", "temu", "ebay", "etsy", "walmart"}
+
+
+def parse_profile_modules(raw: str | Iterable[str] | None) -> list[str]:
+    """Normalize a single module key, comma-separated string, or list into canonical order."""
+    if raw is None:
+        return []
+    tokens: list[str] = []
+    if isinstance(raw, str):
+        tokens = [part.strip().lower() for part in raw.split(",") if part.strip()]
+    else:
+        for item in raw:
+            for part in str(item or "").split(","):
+                tok = part.strip().lower()
+                if tok:
+                    tokens.append(tok)
+    invalid = [tok for tok in tokens if tok not in PROFILE_MODULES]
+    if invalid:
+        raise ValueError(f"所属模块只能包含 {', '.join(PROFILE_MODULES)}，无效值：{', '.join(invalid)}")
+    chosen = set(tokens)
+    return [m for m in PROFILE_MODULES if m in chosen]
+
+
+def format_profile_modules(raw: str | Iterable[str] | None) -> str:
+    return ",".join(parse_profile_modules(raw))
+
+
+def infer_profile_module(name: str, platforms: str, username: str, group_name: str, store_guard: bool) -> str:
+    """Best-effort module for a window that predates the 所属模块 field ("" when nothing matches)."""
+    plats = {p.strip().lower() for p in (platforms or "").split(",") if p.strip()}
+    label = f"{name} {group_name}".lower()
+    if store_guard or plats & _MODULE_SHOP or "电商" in label or "店铺" in label:
+        return "ecommerce"
+    if plats & _MODULE_AI or label.startswith("ai ") or "防封稳定" in label:
+        return "ai_web"
+    if str(name).lower().startswith("cli-") or name == "数据采集" or "采集" in group_name:
+        return "scraper"
+    if plats & _MODULE_SOCIAL or username:
+        return "social"
+    return ""
+
+
+def ensure_profile_modules(conn: sqlite3.Connection) -> int:
+    """Give every window that has no 所属模块 row one (inferred). Idempotent; never overwrites a user's choice."""
+    rows = conn.execute(
+        "SELECT p.id, p.name, p.social_platform, p.account_username, p.store_guard_enabled, g.name AS group_name "
+        "FROM profiles p LEFT JOIN groups g ON g.id = p.group_id "
+        "WHERE p.id NOT IN (SELECT profile_id FROM profile_modules)"
+    ).fetchall()
+    for r in rows:
+        module = infer_profile_module(
+            r["name"] or "", r["social_platform"] or "", r["account_username"] or "",
+            r["group_name"] or "", bool(r["store_guard_enabled"]),
+        )
+        conn.execute("INSERT OR IGNORE INTO profile_modules(profile_id, module) VALUES (?, ?)", (r["id"], module))
+    return len(rows)
+
+
+DEFAULT_COLLECT_WINDOW_NAME = "数据采集"
+
+
+def ensure_default_collect_window(conn: sqlite3.Connection, *, force: bool = False) -> str | None:
+    """Seed one clean, no-account default collection window ('数据采集') with policy='allow' once."""
+    if not force and (
+        os.getenv("MOLTSKIN_DISABLE_STARTER_GROUPS") == "1"
+        or "PYTEST_CURRENT_TEST" in os.environ
+    ):
+        return None
+    seeded = conn.execute("SELECT value FROM settings WHERE key='default_collect_window_v2'").fetchone()
+    if seeded and not force:
+        return None
+
+    existing = conn.execute("SELECT id FROM profiles WHERE name=?", (DEFAULT_COLLECT_WINDOW_NAME,)).fetchone()
+    if existing is not None:
+        pid = str(existing["id"])
+        cur_mod = conn.execute("SELECT module FROM profile_modules WHERE profile_id=?", (pid,)).fetchone()
+        merged = format_profile_modules([*parse_profile_modules(cur_mod["module"] if cur_mod else ""), "scraper"])
+        conn.execute(
+            "INSERT INTO profile_modules(profile_id, module) VALUES (?, ?) "
+            "ON CONFLICT(profile_id) DO UPDATE SET module=excluded.module",
+            (pid, merged),
+        )
+    else:
+        pid = "pf_default_scraper"
+        if conn.execute("SELECT 1 FROM profiles WHERE id=?", (pid,)).fetchone():
+            pid = f"pf_{os.urandom(6).hex()}"
+        udd = config.PROFILES_DIR / pid
+        udd.mkdir(mode=0o700, parents=True, exist_ok=True)
+        ts = now()
+        conn.execute(
+            """
+            INSERT INTO profiles (
+              id, name, group_id, proxy_id, tags, remark, os, engine,
+              startup_page, startup_urls, social_platform,
+              chromium_canvas_noise, chromium_audio_noise,
+              user_data_dir, status, created_at, updated_at
+            ) VALUES (?, ?, NULL, NULL, ?, ?, 'native', 'chromium', 'blank', '[]', '', 1, 1, ?, 'ready', ?, ?)
+            """,
+            (
+                pid,
+                DEFAULT_COLLECT_WINDOW_NAME,
+                json.dumps(["默认采集", "免登录"], ensure_ascii=False),
+                "默认免登录采集窗口，无需账号密码，可直接用于公开网页与接口数据采集",
+                str(udd),
+                ts,
+                ts,
+            ),
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO profile_modules(profile_id, module) VALUES (?, 'scraper')",
+            (pid,),
+        )
+
+    # Set policy to 'allow' (允许完全使用) if not explicitly configured yet
+    pol_row = conn.execute("SELECT value FROM settings WHERE key='scrape_window_policies'").fetchone()
+    try:
+        policies = json.loads(pol_row["value"]) if pol_row else {}
+    except Exception:
+        policies = {}
+    if not isinstance(policies, dict):
+        policies = {}
+    if pid not in policies:
+        policies[pid] = "allow"
+        conn.execute(
+            "INSERT OR REPLACE INTO settings(key, value) VALUES ('scrape_window_policies', ?)",
+            (json.dumps(policies, ensure_ascii=False),),
+        )
+    win_row = conn.execute("SELECT value FROM settings WHERE key='agent_scrape_window'").fetchone()
+    cur_win = ""
+    if win_row:
+        try:
+            cur_win = str(json.loads(win_row["value"]) or "").strip()
+        except Exception:
+            cur_win = ""
+    if not cur_win:
+        conn.execute(
+            "INSERT OR REPLACE INTO settings(key, value) VALUES ('agent_scrape_window', ?)",
+            (json.dumps(DEFAULT_COLLECT_WINDOW_NAME, ensure_ascii=False),),
+        )
+    conn.execute(
+        "INSERT OR REPLACE INTO settings(key, value) VALUES ('default_collect_window_v2', ?)",
+        (json.dumps(True),),
+    )
+    return pid
+
+
+def ensure_default_module_presets(conn: sqlite3.Connection, *, force: bool = False) -> int:
+    """One-time seed of ready-to-use window templates per module (social / ai_web / ecommerce).
+
+    Skips any platform already present in the user's DB for that module so existing windows are
+    never duplicated, and records a one-time flag so user deletions are respected.
+    """
+    if not force and (
+        os.getenv("MOLTSKIN_DISABLE_STARTER_GROUPS") == "1"
+        or "PYTEST_CURRENT_TEST" in os.environ
+    ):
+        return 0
+    seeded = conn.execute("SELECT value FROM settings WHERE key='default_module_presets_v1'").fetchone()
+    if seeded and not force:
+        return 0
+
+    existing_names = {
+        str(r["name"]).strip()
+        for r in conn.execute("SELECT name FROM profiles").fetchall()
+    }
+    existing_by_mod: dict[str, set[str]] = {m: set() for m in PROFILE_MODULES}
+    for r in conn.execute(
+        "SELECT p.social_platform, COALESCE(pm.module, '') AS mod "
+        "FROM profiles p LEFT JOIN profile_modules pm ON pm.profile_id = p.id"
+    ).fetchall():
+        plats = {x.strip().lower() for x in str(r["social_platform"] or "").split(",") if x.strip()}
+        for m in parse_profile_modules(r["mod"]):
+            existing_by_mod[m].update(plats)
+
+    max_ord = int(conn.execute("SELECT COALESCE(MAX(sort_order), 0) FROM profiles").fetchone()[0])
+    ts = now()
+    inserted = 0
+
+    plan: list[tuple[str, tuple[dict[str, Any], ...]]] = [
+        ("social", DEFAULT_STARTER_SOCIAL_PROFILES),
+        ("ai_web", DEFAULT_STARTER_AI_PROFILES),
+        ("ecommerce", DEFAULT_STARTER_ECOMMERCE_PROFILES),
+    ]
+    for mod_key, items in plan:
+        for item in items:
+            plat = str(item["social_platform"]).strip().lower()
+            name = str(item["name"]).strip()
+            if name in existing_names or plat in existing_by_mod[mod_key]:
+                continue
+            pid = str(item["id"])
+            if conn.execute("SELECT 1 FROM profiles WHERE id=?", (pid,)).fetchone():
+                pid = f"pf_{os.urandom(6).hex()}"
+            udd = config.PROFILES_DIR / pid
+            udd.mkdir(mode=0o700, parents=True, exist_ok=True)
+            max_ord += 1
+            conn.execute(
+                """
+                INSERT INTO profiles (
+                  id, name, group_id, proxy_id, tags, remark, os, engine,
+                  startup_page, startup_urls, social_platform,
+                  chromium_canvas_noise, chromium_audio_noise,
+                  store_guard_enabled, sort_order,
+                  user_data_dir, status, created_at, updated_at
+                ) VALUES (?, ?, NULL, NULL, ?, ?, 'native', 'chromium', 'custom', ?, ?, 1, 1, ?, ?, ?, 'ready', ?, ?)
+                """,
+                (
+                    pid,
+                    name,
+                    json.dumps(item.get("tags") or [], ensure_ascii=False),
+                    item.get("remark") or "",
+                    json.dumps([item["startup_url"]], ensure_ascii=False),
+                    plat,
+                    1 if mod_key == "ecommerce" else 0,
+                    max_ord,
+                    str(udd),
+                    ts,
+                    ts,
+                ),
+            )
+            conn.execute(
+                "INSERT OR REPLACE INTO profile_modules(profile_id, module) VALUES (?, ?)",
+                (pid, mod_key),
+            )
+            existing_names.add(name)
+            existing_by_mod[mod_key].add(plat)
+            inserted += 1
+
+    conn.execute(
+        "INSERT OR REPLACE INTO settings(key, value) VALUES ('default_module_presets_v1', ?)",
+        (json.dumps(True),),
+    )
+    return inserted
 
 
 def ensure_default_groups(conn: sqlite3.Connection, *, force: bool = False) -> int:
@@ -1015,6 +1347,7 @@ def _migrate(conn: sqlite3.Connection) -> None:
         "hibernated_at": "TEXT",
         "store_guard_enabled": "INTEGER NOT NULL DEFAULT 0 CHECK (store_guard_enabled IN (0,1))",
         "bound_exit_ip": "TEXT NOT NULL DEFAULT ''",
+        "sort_order": "INTEGER NOT NULL DEFAULT 0",
     }
     for name, ddl in additions.items():
         if name not in columns:

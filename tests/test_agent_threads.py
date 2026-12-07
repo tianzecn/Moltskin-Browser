@@ -119,3 +119,11 @@ def test_agent_threads_smart_summary_rename_and_pin(api):
     assert [it["id"] for it in after] == ["ag_spoken", "ag_newer"]
     assert after[0]["title"] == "CreepJS 四窗口基准验收"
     assert after[0]["pinned"] is True
+
+
+def test_preview_merges_label_only_heading_with_body():
+    from moltskin.services.core.agent import _clean_markdown_snippet
+
+    got = _clean_markdown_snippet("**当前进度与阻塞点:**\n\n已在 TikTok 窗口完成养号，等待验证码")
+    assert got == "当前进度与阻塞点：已在 TikTok 窗口完成养号，等待验证码"
+    assert _clean_markdown_snippet("当前进度：\n") == ""

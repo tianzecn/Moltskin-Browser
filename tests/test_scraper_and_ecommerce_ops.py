@@ -812,8 +812,10 @@ def test_scraper_capture_live_window_and_store_protection(api, monkeypatch):
     assert shot_resp.status_code == 200
 
     html = api.get("/").text
+    tokens_css = api.get("/styles/tokens.css").text
+    assert "/styles/tokens.css" in html
+    assert "[hidden] { display: none !important; }" in tokens_css
     for expected in (
-        "[hidden] { display: none !important; }",
         'id="page-scraper-hub"',
         'id="page-scraper-results"',
         'id="sjSourceModeTabs"',
@@ -885,14 +887,89 @@ def test_email_window_platforms_credentials_and_isolation(api):
     assert gp["id"] not in scr_pool_ids
     assert cp["id"] in scr_pool_ids  # multi-platform social+email window remains usable for social scraping
 
-    # 4. Both index.html and workbench.html contain all 5 email vector icons & labels
+    # 4. Both panel shell + modular JS and workbench.html contain all 5 email vector icons & labels
     from pathlib import Path
     html = api.get("/").text
+    social_js = api.get("/js/social-suite.js").text
+    profiles_js = api.get("/js/profiles.js").text
     wb_html = (Path(__file__).resolve().parents[1] / "web" / "workbench.html").read_text(encoding="utf-8")
-    for expected in ('id="b-gmail"', 'id="b-outlook"', 'id="b-protonmail"', 'id="b-yahoo"', 'id="b-email"', "企业邮箱", "创建独立邮箱窗口"):
+    for expected in ('id="b-gmail"', 'id="b-outlook"', 'id="b-protonmail"', 'id="b-yahoo"', 'id="b-email"'):
         assert expected in html
+    assert "企业邮箱" in social_js
+    assert "创建独立邮箱窗口" in profiles_js
     for wb_expected in ("gmail:", "outlook:", "protonmail:", "yahoo:", "email:", "https://mail.google.com/"):
         assert wb_expected in wb_html
+
+
+def test_scraper_multi_platform_site_cli_hub_endpoints_and_ui(api, monkeypatch):
+    from moltskin import site_cli
+
+    # 1. Directory endpoint returns 12 platforms, 41 actions, and enriched Chinese metadata
+    dir_resp = api.get("/api/v1/scraper-ops/site-cli/directory")
+    assert dir_resp.status_code == 200
+    dir_data = dir_resp.json()["data"]
+    assert dir_data["platforms_count"] == 14
+    assert dir_data["actions_count"] == 211
+    yt_site = next(s for s in dir_data["sites"] if s["platform"] == "youtube")
+    assert any(m["key"] == "channel" and m["label"] == "频道作品与粉丝" for m in yt_site["actions_meta"])
+    all_meta = [m for s in dir_data["sites"] for m in s["actions_meta"]]
+    assert len(all_meta) == 211
+    assert all(m["category"] in {c["key"] for c in dir_data["categories"]} for m in all_meta)
+    assert all(m["route"] in ("api", "browser") and m["login"] in ("none", "recommended", "required") for m in all_meta)
+    hn_top = next(m for s in dir_data["sites"] if s["platform"] == "hn" for m in s["actions_meta"] if m["key"] == "top")
+    assert hn_top["route"] == "api" and hn_top["requires_query"] is False and hn_top["endpoint"] == "/site/hn/top"
+    x_home = next(m for s in dir_data["sites"] if s["platform"] == "x" for m in s["actions_meta"] if m["key"] == "home")
+    assert x_home["requires_query"] is False
+
+    # 2. Run endpoint executes site_cli action and returns cli_command + markdown_preview
+    monkeypatch.setattr(
+        site_cli,
+        "run_site_action",
+        lambda _sess, platform, action, **kw: {
+            "platform": platform,
+            "action": action,
+            "query": kw.get("query", ""),
+            "mode": "isolated_browser",
+            "elapsed_ms": 185,
+            "profile": "YouTube · 频道主号",
+            "url": "https://www.youtube.com/@JeffSu/videos",
+            "title": "Jeff Su - YouTube",
+            "profile_meta": {"name": "Jeff Su", "subscribers": "1.28M subscribers", "videos": "290 videos"},
+            "count": 2,
+            "items": [
+                {"title": "Master AI Agents in 15 Minutes", "url": "https://www.youtube.com/watch?v=abc1", "views": "320K views"},
+                {"title": "Prompt Engineering Workflow", "url": "https://www.youtube.com/watch?v=abc2", "views": "190K views"},
+            ],
+        },
+    )
+    run_resp = api.post(
+        "/api/v1/scraper-ops/site-cli/run",
+        json={"platform": "youtube", "action": "channel", "query": "@JeffSu", "limit": 8},
+    )
+    assert run_resp.status_code == 200
+    run_data = run_resp.json()["data"]
+    assert run_data["elapsed_ms"] == 185
+    assert 'moltskin-browser site youtube channel "@JeffSu"' in run_data["cli_command"]
+    assert "Master AI Agents in 15 Minutes" in run_data["markdown_preview"]
+
+    # 3. Save-records endpoint persists creator meta + items into scraper_records for CSV/MD export
+    save_resp = api.post("/api/v1/scraper-ops/site-cli/save-records", json=run_data)
+    assert save_resp.status_code == 201
+    save_data = save_resp.json()["data"]
+    assert save_data["saved_count"] == 3  # 1 profile_meta + 2 video items
+    assert "YouTube" in save_data["job_name"]
+
+    csv_exp = api.get(f"/api/v1/scraper-ops/records/export.csv?job_id={save_data['job_id']}")
+    assert csv_exp.status_code == 200
+    assert "Master AI Agents in 15 Minutes" in csv_exp.text
+
+    # 4. Panel shell + modular ws-scraper.js expose #page-scraper-cli without breaking CSP
+    html = api.get("/").text
+    ws_js = api.get("/js/ws-scraper.js").text
+    for expected in ('id="page-scraper-cli"', 'id="scliPlatformGrid"', 'id="scliEndpointGrid"', 'id="scliDrawer"', 'id="scliRunBtn"', "采集接口市场"):
+        assert expected in html
+    assert "loadScraperCliHub" in ws_js
+    assert "onclick=" not in html
 
 
 

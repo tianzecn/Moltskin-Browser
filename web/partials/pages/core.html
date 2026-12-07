@@ -1,0 +1,483 @@
+    <!-- ============ 浏览器窗口 ============ -->
+    <section class="page active" id="page-windows" data-page="windows">
+      <header class="page-head">
+        <div class="page-title">
+          <h1>浏览器窗口</h1>
+          <p>管理独立浏览器环境、代理与登录状态</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn" id="moreToolsBtn" type="button" aria-haspopup="menu" title="导入、导出与回收站" aria-label="更多操作"><svg class="i" aria-hidden="true"><use href="#i-more"/></svg></button>
+          <div class="split">
+            <button class="btn primary" data-action="create"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>创建窗口</button>
+            <button class="btn primary caret-btn" id="createMenuBtn" title="更多创建方式" aria-label="更多创建方式"><svg class="i" aria-hidden="true"><use href="#i-chev"/></svg></button>
+          </div>
+          <button class="btn agent-trigger" id="openSideAgentBtn" type="button" title="从右侧展开 AI 中控栏 (⌘J)"><svg class="i" aria-hidden="true"><use href="#i-panel-open"/></svg><span>AI 中控</span><kbd>⌘J</kbd></button>
+        </div>
+      </header>
+
+      <section class="quota" id="quota" aria-label="环境使用情况"></section>
+
+      <div class="card list-card" id="windowsCard">
+        <div class="toolbar">
+          <div class="segmented" id="tabs" role="group" aria-label="按状态筛选">
+            <button data-tab="all" aria-pressed="true" class="active">全部<span class="n" id="tabAll">0</span></button>
+            <button data-tab="running" aria-pressed="false">已打开<span class="n" id="tabRunning">0</span></button>
+            <button data-tab="stopped" aria-pressed="false">未运行<span class="n" id="tabStopped">0</span></button>
+            <button data-tab="crashed" aria-pressed="false">异常<span class="n" id="tabCrashed">0</span></button>
+            <button data-tab="unopened" aria-pressed="false">未打开<span class="n" id="tabUnopened">0</span></button>
+          </div>
+          <div class="spacer"></div>
+
+          <div class="segmented" role="group" aria-label="视图">
+            <button id="viewTable" class="active" title="表格视图" aria-label="表格视图"><svg class="i"><use href="#i-list"/></svg></button>
+            <button id="viewGrid" title="卡片视图" aria-label="卡片视图"><svg class="i"><use href="#i-grid"/></svg></button>
+          </div>
+          <button class="btn icon" id="columnsBtn" title="显示列" aria-label="显示列"><svg class="i"><use href="#i-columns"/></svg></button>
+          <button class="btn icon" id="refreshBtn" title="刷新列表" aria-label="刷新列表"><svg class="i"><use href="#i-refresh"/></svg></button>
+        </div>
+
+        <div class="filter-bar" id="filterBar">
+          <label class="mobile-select-page" id="mobileSelectLabel" hidden><input type="checkbox" id="mobileSelectAll" aria-label="选择本页全部环境">全选</label>
+          <label class="window-search">
+            <svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
+            <input class="input" type="search" id="searchInput" name="profileSearch" autocomplete="off" placeholder="搜索名称、备注或 IP…" aria-label="搜索环境" aria-keyshortcuts="Meta+K Control+K">
+            <kbd class="search-shortcut" id="searchShortcut" aria-hidden="true"></kbd>
+          </label>
+          <button type="button" class="btn mobile-filter-btn" id="mobileFilterBtn" aria-expanded="false" aria-controls="searchOptions filterPickers">筛选</button>
+          <div class="field-row search-options" id="searchOptions">
+            <select class="select" id="searchField" style="width:116px" aria-label="搜索字段">
+              <option value="all">全部字段</option>
+              <option value="name">窗口名称</option>
+              <option value="remark">备注</option>
+              <option value="proxy">代理 IP</option>
+              <option value="group">所属模块</option>
+            </select>
+            <select class="select" id="searchOp" style="width:96px" aria-label="匹配方式">
+              <option value="contains">包含</option>
+              <option value="not_contains">不包含</option>
+              <option value="equals">等于</option>
+            </select>
+          </div>
+          <div class="field-row filter-pickers" id="filterPickers">
+            <button class="btn" id="groupFilterBtn"><svg class="i"><use href="#i-folder"/></svg>所属模块</button>
+          </div>
+          <span id="filterChips" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"></span>
+        </div>
+
+        <div class="batch-bar" id="batchBar" hidden>
+          <span>已选 <b id="selCount">0</b> 个环境</span>
+          <div class="spacer"></div>
+          <button class="btn small" data-batch="launch"><svg class="i"><use href="#i-play"/></svg>打开</button>
+          <button class="btn small" data-batch="stop"><svg class="i"><use href="#i-stop"/></svg>关闭</button>
+          <button class="btn small" data-batch="warmup"><svg class="i"><use href="#i-cookie"/></svg>自动养号</button>
+          <button class="btn small" data-batch="move">设置所属模块</button>
+          <button class="btn small" data-batch="export">导出</button>
+          <button class="btn small" data-batch="trash"><svg class="i"><use href="#i-trash"/></svg>移入回收站</button>
+          <button class="btn small ghost" data-batch="clear">取消选择</button>
+        </div>
+
+        <div class="list-scroll">
+          <table class="grid" id="profileTable">
+            <caption class="sr-only">浏览器环境列表</caption>
+            <thead>
+              <tr id="theadRow"></tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+          <div class="cards-grid" id="cards" style="display:none"></div>
+          <div class="empty" id="empty" hidden>
+            <img class="empty-illus" src="/illustrations/empty-windows.webp" width="560" height="542" alt="" aria-hidden="true" decoding="async" loading="lazy">
+            <div class="empty-title" id="windowEmptyTitle">还没有浏览器环境</div>
+            <p id="windowEmptyHint">为第一个 Moltskin Chromium 环境命名，或一键生成自洽指纹画像。</p>
+            <div class="empty-actions">
+              <button class="btn primary" id="windowEmptyCreate" data-action="create"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>创建窗口</button>
+              <button class="btn" id="windowEmptyImport" data-action="import"><svg class="i" aria-hidden="true"><use href="#i-import"/></svg>导入配置</button>
+              <button class="btn primary" id="windowEmptyAssignGroup" type="button" hidden><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>移入现有窗口</button>
+              <button class="btn" id="windowEmptyReset" hidden>查看全部环境</button>
+            </div>
+          </div>
+        </div>
+        <div class="list-foot">
+          <span class="total" id="listTotal">共 0 条</span>
+          <div class="pager" id="pager"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 代理 ============ -->
+    <section class="page" id="page-proxies" data-page="proxies">
+      <div class="scroll proxy-workspace">
+        <header class="page-head proxy-hero">
+          <img class="proxy-hero-image" src="/chameleon-canopy.webp" width="1600" height="900" alt="" loading="lazy" decoding="async">
+          <div class="page-title">
+            <h1>代理 IP</h1>
+            <p>管理住宅与 ISP 代理池，支持粘贴 curl 命令识别与出口归属地检测</p>
+          </div>
+          <div class="head-actions">
+            <button class="btn" id="bulkProxyBtn"><svg class="i" aria-hidden="true"><use href="#i-import"/></svg>批量导入</button>
+            <button class="btn primary" id="toggleProxyForm" aria-controls="proxyForm" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>添加 / 粘贴代理</button>
+          </div>
+        </header>
+        <dl class="proxy-summary" aria-label="代理池概况">
+          <div class="proxy-total"><dt>代理总数</dt><dd id="proxyTotal">—</dd></div>
+          <div><dt><i class="proxy-indicator available" aria-hidden="true"></i>可连接</dt><dd id="proxyAvailable">—</dd></div>
+          <div><dt><i class="proxy-indicator failed" aria-hidden="true"></i>不可用</dt><dd id="proxyFailed">—</dd></div>
+          <div><dt><i class="proxy-indicator" aria-hidden="true"></i>未检测</dt><dd id="proxyUnchecked">—</dd></div>
+        </dl>
+        <div class="proxy-direct-bar" id="proxyPageDirectBar">
+          <div class="direct-main">
+            <span class="direct-pill" id="proxyPageDirectPill">系统网络</span>
+            <div class="direct-copy">
+              <strong id="proxyPageDirectIp">尚未检测出口 IP</strong>
+              <span class="direct-sub">未绑定代理的窗口默认跟随此出口</span>
+            </div>
+          </div>
+          <button class="btn small" type="button" id="proxyPageRefreshDirect"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg>检测本机 IP</button>
+        </div>
+        <form class="proxy-form" id="proxyForm" aria-label="添加代理" hidden>
+          <div class="field" style="grid-column:1/-1">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:4px">
+              <label for="pSmartPaste" style="font-weight:600;color:var(--text)">智能粘贴识别（支持直接粘贴 Decodo/Oxylabs 等代理商 curl -U ... -x ... 命令或 host:port:user:pass）</label>
+              <div style="display:flex;align-items:center;gap:6px">
+                <label for="pCheckChannel" class="muted" style="font-size:12px">查询渠道</label>
+                <select class="select" id="pCheckChannel" style="height:28px;font-size:12px;width:auto;padding-inline:8px 26px">
+                  <option value="ipinfo">IPinfo（推荐）</option>
+                  <option value="decodo">Decodo / Smartproxy</option>
+                  <option value="ipapi">IP-API</option>
+                  <option value="ipify">ipify + 本地库</option>
+                </select>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:flex-start">
+              <textarea class="input" id="pSmartPaste" style="flex:1;min-width:0" rows="2" dir="ltr" spellcheck="false" placeholder='粘贴购买的 IP 内容自动填表，例如：&#10;美国  curl -U "user-xxx:pass" -x "isp.decodo.com:10001" "https://ip.decodo.com/json?provider=IPinfo"'></textarea>
+              <button class="btn small primary" type="button" id="pSmartParseBtn" style="white-space:nowrap;height:34px">识别填入</button>
+            </div>
+          </div>
+          <div class="field"><label for="pName">备注名称</label><input class="input" id="pName" placeholder="例如 美国 · 48.45.79.140" required></div>
+          <div class="field"><label for="pProtocol">协议</label>
+            <select class="select" id="pProtocol">
+              <option value="http">HTTP</option><option value="https">HTTPS</option><option value="socks5">SOCKS5</option>
+            </select>
+          </div>
+          <div class="field"><label for="pHost">主机</label><input class="input" id="pHost" placeholder="IP 或域名" required></div>
+          <div class="field"><label for="pPort">端口</label><input class="input" id="pPort" type="number" min="1" max="65535" placeholder="10001" required></div>
+          <div class="field"><label for="pUser">用户名</label><input class="input" id="pUser" placeholder="可选"></div>
+          <div class="field"><label for="pPass">密码</label><input class="input" id="pPass" type="password" placeholder="可选"></div>
+          <div class="proxy-check-pill" id="pTestResult" style="grid-column:1/-1" hidden></div>
+          <div class="actions">
+            <button class="btn small" type="button" id="pTestInlineBtn" style="margin-right:auto"><svg class="i" aria-hidden="true"><use href="#i-bolt"/></svg>先测连通</button>
+            <button class="btn small" type="button" id="cancelProxy">取消</button>
+            <button class="btn small primary" type="submit">保存并检测</button>
+          </div>
+        </form>
+        <div class="card proxy-inventory">
+          <div class="proxy-toolbar">
+            <label class="window-search">
+              <svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
+              <input type="search" class="input" id="proxySearch" aria-label="搜索代理名称、地址或出口 IP" placeholder="搜索名称、地址或出口 IP…">
+            </label>
+            <select class="select" id="proxyProtoFilter" aria-label="筛选代理协议" style="width:auto;min-width:96px">
+              <option value="all">全部协议</option>
+              <option value="http">HTTP</option>
+              <option value="https">HTTPS</option>
+              <option value="socks5">SOCKS5</option>
+            </select>
+            <select class="select" id="proxyStatusFilter" aria-label="筛选检测状态" style="width:auto;min-width:98px">
+              <option value="all">全部状态</option><option value="ok">可用</option><option value="slow">较慢</option><option value="failed">不可用</option><option value="unchecked">未检测</option>
+            </select>
+            <button class="btn icon" id="refreshProxies" type="button" title="刷新列表" aria-label="刷新代理列表"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+            <div class="proxy-list-actions">
+              <span id="proxyResultCount" role="status"></span>
+              <button class="btn" id="checkAllProxies" type="button" hidden disabled><svg class="i" aria-hidden="true"><use href="#i-bolt"/></svg><span>全部检测</span></button>
+            </div>
+          </div>
+          <table class="grid proxy-table" aria-label="代理列表">
+            <thead>
+              <tr>
+                <th scope="col">名称 / 地址</th><th scope="col">出口 IP / 地区</th>
+                <th scope="col">状态 / 延迟</th><th scope="col">绑定环境</th>
+                <th scope="col">最近检测</th><th scope="col">操作</th>
+              </tr>
+            </thead>
+            <tbody id="proxyRows"></tbody>
+          </table>
+          <div class="proxy-empty-clean" id="proxyEmpty" hidden>
+            <div class="proxy-empty-icon" aria-hidden="true">
+              <svg class="i"><use href="#i-globe"/></svg>
+            </div>
+            <h3>尚未添加代理节点</h3>
+            <p>绑定独立住宅或机房代理可隔离多窗口出口 IP，并自动对齐目标地区时区与语言</p>
+            <div class="proxy-format-strip" aria-label="支持的导入格式">
+              <code>HTTP / HTTPS / SOCKS5</code>
+              <code>host:port:user:pass</code>
+              <code>curl -U user:pass -x host:port</code>
+            </div>
+            <div class="empty-actions">
+              <button class="btn primary" type="button" id="emptyProxyAdd"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>添加 / 粘贴代理</button>
+              <button class="btn" type="button" id="emptyProxyBulk"><svg class="i" aria-hidden="true"><use href="#i-import"/></svg>批量导入 TXT / CSV</button>
+            </div>
+          </div>
+          <div class="proxy-empty-clean" id="proxyNoMatches" hidden>
+            <div class="proxy-empty-icon" aria-hidden="true">
+              <svg class="i"><use href="#i-search"/></svg>
+            </div>
+            <h3>没有匹配的代理</h3>
+            <p>试试其他地址或关键词，或清除当前筛选条件</p>
+            <div class="empty-actions">
+              <button class="btn" type="button" id="clearProxyFilters">清除筛选</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 密码保险箱 ============ -->
+    <section class="page" id="page-vault" data-page="vault">
+      <header class="page-head">
+        <div class="page-title">
+          <h1>密码保险箱</h1>
+          <p>Fernet 本地加密存储账密与 2FA 动态码，支持绑定窗口一键填入</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn" id="vaultImportProfilesBtn" type="button">从窗口同步</button>
+          <button class="btn primary" id="vaultAddBtn" type="button"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>新增凭证</button>
+        </div>
+      </header>
+      <div class="scroll" style="padding-bottom:28px">
+        <div class="card" style="overflow:hidden">
+          <div class="vault-toolbar">
+            <label class="window-search" style="flex:1 1 130px;min-width:120px;max-width:280px">
+              <svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
+              <input class="input" id="vaultSearch" type="search" placeholder="搜索站点、账号或窗口…">
+            </label>
+            <select class="select" id="vaultPlatFilter" style="width:auto;min-width:96px" aria-label="按平台筛选">
+              <option value="">全部平台</option>
+            </select>
+            <select class="select" id="vaultProfileFilter" style="width:auto;min-width:104px;max-width:156px" aria-label="按窗口筛选">
+              <option value="">全部窗口</option>
+            </select>
+            <button class="btn icon" id="vaultRefreshBtn" type="button" title="刷新凭证列表" aria-label="刷新凭证列表"><svg class="i"><use href="#i-refresh"/></svg></button>
+            <span class="sub-count" id="vaultCount" style="margin-left:auto;white-space:nowrap"></span>
+          </div>
+          <div>
+            <table class="grid vault-table" aria-label="密码保险箱列表">
+              <colgroup>
+                <col style="width:30%">
+                <col style="width:27%">
+                <col>
+                <col style="width:120px">
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>站点 / 平台</th>
+                  <th>账号与密码</th>
+                  <th>绑定窗口</th>
+                  <th style="text-align:right">操作</th>
+                </tr>
+              </thead>
+              <tbody id="vaultRows"></tbody>
+            </table>
+          </div>
+          <div id="vaultEmpty" style="display:none;padding:36px 20px">
+            <div class="panel-empty-clean">
+              <span class="empty-badge"><svg class="i"><use href="#i-lock"/></svg></span>
+              <strong>密码保险箱暂无凭证</strong>
+              <span>所有密码与 2FA 密钥均经 Fernet 加密保存在本机，支持一窗多站管理与一键填入</span>
+              <div style="display:flex;gap:8px;margin-top:10px">
+                <button class="btn small" type="button" id="vaultEmptyImportBtn">从窗口同步</button>
+                <button class="btn small primary" type="button" id="vaultEmptyAddBtn">新增凭证</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 扩展中心 ============ -->
+    <section class="page" id="page-extensions" data-page="extensions">
+      <header class="page-head">
+        <div class="page-title">
+          <h1>扩展中心</h1>
+          <p>上传 Chromium 扩展包（.crx / MV2·MV3 .zip），按窗口独立分配挂载并隔离本地存储数据</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn icon" id="refreshExtensions" title="刷新"><svg class="i"><use href="#i-refresh"/></svg></button>
+          <button class="btn primary" id="uploadExtBtn"><svg class="i"><use href="#i-plus"/></svg>上传扩展</button>
+        </div>
+      </header>
+      <div class="scroll" style="padding-bottom:28px">
+        <section class="quota in-scroll" id="extQuota" aria-label="扩展仓库概览"></section>
+        <div class="ext-dropzone" id="extDropzone" role="button" tabindex="0" aria-label="拖拽或点击上传扩展包">
+          <div class="ext-drop-lead">
+            <span class="ext-drop-ico" aria-hidden="true"><svg class="i"><use href="#i-puzzle"/></svg></span>
+            <div class="ext-drop-copy">
+              <strong>拖拽 .crx 或 .zip 扩展包到此处，或点击选择本地文件</strong>
+              <span>自动校验 CRX3 签名与 Manifest 并解压至本地，各窗口扩展缓存与钱包数据彼此物理隔离</span>
+            </div>
+          </div>
+          <button class="btn" type="button" id="emptyExtAdd" style="flex:none">选择文件</button>
+        </div>
+        <div class="ext-grid" id="extGrid"></div>
+        <div id="extEmpty" style="display:none">
+          <div class="panel-empty-clean" style="padding:36px 20px;border:1px solid var(--border-soft);border-radius:12px;background:var(--panel)">
+            <span class="empty-badge"><svg class="i"><use href="#i-puzzle"/></svg></span>
+            <strong>还没有安装扩展</strong>
+            <span>上传 .crx 或 .zip 扩展包后，可按分组或单窗口独立挂载，数据物理隔离</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 定时任务 ============ -->
+    <section class="page" id="page-schedules" data-page="schedules">
+      <header class="page-head">
+        <div class="page-title">
+          <h1>定时任务</h1>
+          <p>支持 AI 智能体指令、自定义多步网页动作流、阶梯养号、代理巡检与细粒度无人值守权限授权</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn" id="refreshSchedules" type="button"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg><span>刷新</span></button>
+          <button class="btn primary" id="newScheduleBtn" type="button"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span>新建定制任务</span></button>
+        </div>
+      </header>
+      <div class="scroll" style="padding-bottom:28px">
+        <div class="wmp-sec-head">
+          <span>快捷定制场景模板</span>
+          <span class="muted" style="font-weight:450;font-size:11.5px">点击「套用定制」可进一步配置目标窗口、触发周期与执行权限级别</span>
+        </div>
+        <div id="schedulePresets" aria-label="快捷调度模板">
+          <button type="button" class="sch-tpl" data-sch-preset="ai_patrol" title="按自然语言指令自动唤醒窗口巡检通知、私信或后台动态">
+            <span class="sch-tpl-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/></svg></span>
+            <span class="sch-tpl-body">
+              <span class="sch-tpl-title">AI 智能体定时巡检</span>
+              <span class="sch-tpl-sub">自然语言 · 每日 10:00 · 跑完休眠</span>
+            </span>
+            <span class="sch-tpl-plus" aria-hidden="true">+</span>
+          </button>
+          <button type="button" class="sch-tpl" data-sch-preset="custom_flow" title="依次打开指定网址、停留滑动、自动点击签到或拟人填表，支持 Webhook">
+            <span class="sch-tpl-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/></svg></span>
+            <span class="sch-tpl-body">
+              <span class="sch-tpl-title">自定义多步网页任务</span>
+              <span class="sch-tpl-sub">动作流 · 多时段 · 支持 Webhook</span>
+            </span>
+            <span class="sch-tpl-plus" aria-hidden="true">+</span>
+          </button>
+          <button type="button" class="sch-tpl" data-sch-preset="social_warmup" title="联动平台预置或自定义养号模板每日推进成熟天数，带随机分钟抖动">
+            <span class="sch-tpl-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></span>
+            <span class="sch-tpl-body">
+              <span class="sch-tpl-title">社媒阶梯自动养号</span>
+              <span class="sch-tpl-sub">每日 11:00 ±15m · 自动休眠</span>
+            </span>
+            <span class="sch-tpl-plus" aria-hidden="true">+</span>
+          </button>
+          <button type="button" class="sch-tpl" data-sch-preset="morning_launch" title="工作日早班按错峰秒数依次唤醒指定分组窗口，避免瞬时并发拥堵">
+            <span class="sch-tpl-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v8"/><path d="m4.93 10.93 1.41 1.41"/><path d="M2 18h2"/><path d="M20 18h2"/><path d="m19.07 10.93-1.41 1.41"/><path d="M22 22H2"/><path d="m8 6 4-4 4 4"/><path d="M16 18a4 4 0 0 0-8 0"/></svg></span>
+            <span class="sch-tpl-body">
+              <span class="sch-tpl-title">早间错峰批量开窗</span>
+              <span class="sch-tpl-sub">工作日 09:00 · 错峰启动</span>
+            </span>
+            <span class="sch-tpl-plus" aria-hidden="true">+</span>
+          </button>
+          <button type="button" class="sch-tpl" data-sch-preset="night_hibernate" title="夜间自动保存打开标签页与登录 Cookie 换出至磁盘，释放内存">
+            <span class="sch-tpl-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg></span>
+            <span class="sch-tpl-body">
+              <span class="sch-tpl-title">夜间智能休眠省内存</span>
+              <span class="sch-tpl-sub">每日 23:30 · 留态释放内存</span>
+            </span>
+            <span class="sch-tpl-plus" aria-hidden="true">+</span>
+          </button>
+          <button type="button" class="sch-tpl" data-sch-preset="proxy_patrol" title="按固定间隔批量检测代理连通性、延迟与出口 IP 变动">
+            <span class="sch-tpl-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg></span>
+            <span class="sch-tpl-body">
+              <span class="sch-tpl-title">代理池定时测速巡检</span>
+              <span class="sch-tpl-sub">每 60 分钟 · 连通性与延迟</span>
+            </span>
+            <span class="sch-tpl-plus" aria-hidden="true">+</span>
+          </button>
+        </div>
+
+        <div class="card schedule-card">
+          <div class="schedule-toolbar">
+            <h2>调度计划列表</h2>
+            <span class="sub-count" id="scheduleResultCount"></span>
+          </div>
+          <table class="grid schedule-table" aria-label="定时任务列表">
+            <thead>
+              <tr>
+                <th>任务名称 / 作用范围</th>
+                <th>动作与定制内容</th>
+                <th>执行权限</th>
+                <th>触发周期</th>
+                <th>下次触发 / 最近结果</th>
+                <th>启用与操作</th>
+              </tr>
+            </thead>
+            <tbody id="scheduleRows"></tbody>
+          </table>
+          <div id="scheduleEmpty" style="display:none">
+            <div class="panel-empty-clean" style="padding:36px 20px">
+              <span class="empty-badge"><svg class="i"><use href="#i-clock"/></svg></span>
+              <strong>当前还没有定时调度计划</strong>
+              <span>从上方快捷模板一键创建，或自由组合动作与执行权限</span>
+              <button class="btn small" type="button" id="emptyScheduleAdd" style="margin-top:10px"><svg class="i"><use href="#i-plus"/></svg>新建任务</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 日志 ============ -->
+    <section class="page" id="page-logs" data-page="logs">
+      <header class="page-head">
+        <div class="page-title">
+          <h1>操作日志</h1>
+          <p>本机所有环境、代理、保险箱与 AI 执行记录</p>
+        </div>
+        <div class="head-actions">
+          <div class="cx-seg" id="logFilterPills" role="tablist" aria-label="按操作类型筛选日志">
+            <button type="button" class="cx-seg-btn active" data-log-filter="">全部</button>
+            <button type="button" class="cx-seg-btn" data-log-filter="profile">环境</button>
+            <button type="button" class="cx-seg-btn" data-log-filter="proxy">代理</button>
+            <button type="button" class="cx-seg-btn" data-log-filter="vault">保险箱</button>
+            <button type="button" class="cx-seg-btn" data-log-filter="agent">AI 中控</button>
+            <button type="button" class="cx-seg-btn" data-log-filter="session">会话</button>
+          </div>
+          <select class="st-sr-select" id="logAction" aria-label="按操作类型筛选日志" tabindex="-1">
+            <option value="">全部动作</option>
+            <option value="profile">环境</option>
+            <option value="proxy">代理</option>
+            <option value="vault">保险箱</option>
+            <option value="agent">AI 中控</option>
+            <option value="group">分组</option>
+            <option value="session">会话</option>
+          </select>
+          <button class="btn icon" id="refreshLogs" title="刷新"><svg class="i"><use href="#i-refresh"/></svg></button>
+        </div>
+      </header>
+      <div class="page-body" style="padding:0 var(--page-gutter) 20px">
+        <div class="card" style="flex:1;display:flex;flex-direction:column;min-height:0;overflow:hidden">
+          <div class="list-scroll" role="region" aria-label="操作日志列表" tabindex="0">
+            <table class="log-table">
+              <thead>
+                <tr>
+                  <th style="width:126px">时间</th>
+                  <th style="width:176px">动作</th>
+                  <th style="width:190px">对象</th>
+                  <th>详情</th>
+                </tr>
+              </thead>
+              <tbody id="logRows"></tbody>
+            </table>
+            <div class="empty" id="logEmpty" style="display:none">
+              <img class="empty-illus" src="/illustrations/empty-logs.webp" width="560" height="822" alt="" aria-hidden="true" decoding="async" loading="lazy">
+              <div class="empty-title">暂无日志</div>
+              <p>创建、打开或修改环境后，这里会记录操作。</p>
+            </div>
+          </div>
+          <div class="list-foot">
+            <span class="total" id="logTotal">共 0 条</span>
+            <div class="pager" id="logPager"></div>
+          </div>
+        </div>
+      </div>
+    </section>

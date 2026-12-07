@@ -1,3 +1,4 @@
+from moltskin.services.core.web_templates import render_index_html
 """Native screen geometry and DPR presets."""
 
 import os
@@ -50,10 +51,12 @@ def test_launcher_uses_macos_work_area(tmp_path, monkeypatch):
 
 
 def test_editor_exposes_screen_field():
-    html = (Path(__file__).resolve().parents[1] / "web" / "index.html").read_text(encoding="utf-8")
+    web = Path(__file__).resolve().parents[1] / "web"
+    html = render_index_html()
+    js = (web / "js" / "profiles.js").read_text(encoding="utf-8")
     assert 'id="fChromiumScreen"' in html
     assert 'id="bChromiumScreen"' in html
-    assert 'key: "chromium_screen"' in html
+    assert 'key: "chromium_screen"' in js
 
 
 def test_profile_screen_persists_and_exports(data_dir):

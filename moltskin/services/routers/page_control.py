@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
-from ..core import cdp, live_view, social_ops
+from ..core import cdp, cdp_async, live_view, social_ops
 
 router = APIRouter()
 
@@ -27,39 +27,40 @@ def _raise_cdp_error(exc: cdp.CDPError):
 
 
 @router.get("/api/v1/profiles/{profile_id}/pages")
-def list_profile_pages(profile_id: str):
+async def list_profile_pages(profile_id: str):
     directory = _running_chromium_dir(profile_id)
     try:
-        return {"data": {"pages": cdp.list_pages(directory)}}
+        return {"data": {"pages": await cdp_async.dispatch("list_pages", directory)}}
     except cdp.CDPError as exc:
         _raise_cdp_error(exc)
 
 
 @router.post("/api/v1/profiles/{profile_id}/pages", status_code=201)
-def create_profile_page(profile_id: str, payload: dict[str, Any] | None = None):
+async def create_profile_page(profile_id: str, payload: dict[str, Any] | None = None):
     directory = _running_chromium_dir(profile_id)
     url = str((payload or {}).get("url") or "about:blank")
     try:
-        return {"data": cdp.new_page(directory, url=url)}
+        return {"data": await cdp_async.dispatch("new_page", directory, url=url)}
     except cdp.CDPError as exc:
         _raise_cdp_error(exc)
 
 
 @router.delete("/api/v1/profiles/{profile_id}/pages/{target_id}")
-def close_profile_page(profile_id: str, target_id: str):
+async def close_profile_page(profile_id: str, target_id: str):
     directory = _running_chromium_dir(profile_id)
     try:
-        return {"data": cdp.close_page(directory, target_id)}
+        return {"data": await cdp_async.dispatch("close_page", directory, target_id)}
     except cdp.CDPError as exc:
         _raise_cdp_error(exc)
 
 
 @router.post("/api/v1/profiles/{profile_id}/pages/navigate")
-def navigate_profile_page(profile_id: str, payload: dict[str, Any]):
+async def navigate_profile_page(profile_id: str, payload: dict[str, Any]):
     directory = _running_chromium_dir(profile_id)
     try:
         return {
-            "data": cdp.navigate(
+            "data": await cdp_async.dispatch(
+                "navigate",
                 directory,
                 str(payload.get("url") or ""),
                 target_id=str(payload.get("target_id") or ""),
@@ -72,12 +73,13 @@ def navigate_profile_page(profile_id: str, payload: dict[str, Any]):
 
 
 @router.post("/api/v1/profiles/{profile_id}/pages/snapshot")
-def snapshot_profile_page(profile_id: str, payload: dict[str, Any] | None = None):
+async def snapshot_profile_page(profile_id: str, payload: dict[str, Any] | None = None):
     directory = _running_chromium_dir(profile_id)
     body = payload or {}
     try:
         return {
-            "data": cdp.snapshot(
+            "data": await cdp_async.dispatch(
+                "snapshot",
                 directory,
                 target_id=str(body.get("target_id") or ""),
                 max_elements=int(body.get("max_elements") or 120),
@@ -91,14 +93,15 @@ def snapshot_profile_page(profile_id: str, payload: dict[str, Any] | None = None
 
 
 @router.post("/api/v1/profiles/{profile_id}/pages/click")
-def click_profile_page(profile_id: str, payload: dict[str, Any]):
+async def click_profile_page(profile_id: str, payload: dict[str, Any]):
     directory = _running_chromium_dir(profile_id)
     selector = payload.get("selector")
     x = payload.get("x")
     y = payload.get("y")
     try:
         return {
-            "data": cdp.click(
+            "data": await cdp_async.dispatch(
+                "click",
                 directory,
                 str(selector) if selector is not None else None,
                 x=float(x) if x is not None else None,
@@ -115,11 +118,12 @@ def click_profile_page(profile_id: str, payload: dict[str, Any]):
 
 
 @router.post("/api/v1/profiles/{profile_id}/pages/fill")
-def fill_profile_page(profile_id: str, payload: dict[str, Any]):
+async def fill_profile_page(profile_id: str, payload: dict[str, Any]):
     directory = _running_chromium_dir(profile_id)
     try:
         return {
-            "data": cdp.fill(
+            "data": await cdp_async.dispatch(
+                "fill",
                 directory,
                 str(payload.get("selector") or ""),
                 str(payload.get("value") if payload.get("value") is not None else ""),
@@ -135,7 +139,7 @@ def fill_profile_page(profile_id: str, payload: dict[str, Any]):
 
 
 @router.post("/api/v1/profiles/{profile_id}/pages/upload")
-def upload_profile_page_files(profile_id: str, payload: dict[str, Any]):
+async def upload_profile_page_files(profile_id: str, payload: dict[str, Any]):
     directory = _running_chromium_dir(profile_id)
     raw_files = payload.get("files") or payload.get("file_paths") or []
     if isinstance(raw_files, str):
@@ -151,7 +155,8 @@ def upload_profile_page_files(profile_id: str, payload: dict[str, Any]):
             resolved_files.append(s)
     try:
         return {
-            "data": cdp.set_file_input(
+            "data": await cdp_async.dispatch(
+                "set_file_input",
                 directory,
                 resolved_files,
                 selector=str(payload.get("selector") or "input[type='file']"),
@@ -163,11 +168,12 @@ def upload_profile_page_files(profile_id: str, payload: dict[str, Any]):
 
 
 @router.post("/api/v1/profiles/{profile_id}/pages/press")
-def press_profile_page(profile_id: str, payload: dict[str, Any]):
+async def press_profile_page(profile_id: str, payload: dict[str, Any]):
     directory = _running_chromium_dir(profile_id)
     try:
         return {
-            "data": cdp.press_key(
+            "data": await cdp_async.dispatch(
+                "press_key",
                 directory,
                 str(payload.get("key") or ""),
                 target_id=str(payload.get("target_id") or ""),
@@ -180,11 +186,12 @@ def press_profile_page(profile_id: str, payload: dict[str, Any]):
 
 
 @router.post("/api/v1/profiles/{profile_id}/pages/evaluate")
-def evaluate_profile_page(profile_id: str, payload: dict[str, Any]):
+async def evaluate_profile_page(profile_id: str, payload: dict[str, Any]):
     directory = _running_chromium_dir(profile_id)
     try:
         return {
-            "data": cdp.evaluate(
+            "data": await cdp_async.dispatch(
+                "evaluate",
                 directory,
                 str(payload.get("expression") or ""),
                 target_id=str(payload.get("target_id") or ""),
@@ -197,12 +204,13 @@ def evaluate_profile_page(profile_id: str, payload: dict[str, Any]):
 
 
 @router.post("/api/v1/profiles/{profile_id}/pages/screenshot")
-def screenshot_profile_page(profile_id: str, payload: dict[str, Any] | None = None):
+async def screenshot_profile_page(profile_id: str, payload: dict[str, Any] | None = None):
     directory = _running_chromium_dir(profile_id)
     body = payload or {}
     try:
         return {
-            "data": cdp.screenshot(
+            "data": await cdp_async.dispatch(
+                "screenshot",
                 directory,
                 target_id=str(body.get("target_id") or ""),
                 full_page=bool(body.get("full_page", False)),
@@ -214,13 +222,14 @@ def screenshot_profile_page(profile_id: str, payload: dict[str, Any] | None = No
 
 
 @router.post("/api/v1/profiles/{profile_id}/pages/move")
-def move_profile_mouse(profile_id: str, payload: dict[str, Any]):
+async def move_profile_mouse(profile_id: str, payload: dict[str, Any]):
     directory = _running_chromium_dir(profile_id)
     if payload.get("x") is None or payload.get("y") is None:
         raise HTTPException(422, detail={"code": "MISSING_COORDS", "message": "move 需要提供 x 和 y 坐标"})
     try:
         return {
-            "data": cdp.move_mouse(
+            "data": await cdp_async.dispatch(
+                "move_mouse",
                 directory,
                 float(payload["x"]),
                 float(payload["y"]),
@@ -345,14 +354,15 @@ def stop_profile_live_view(profile_id: str, force: bool = False):
 
 
 @router.post("/api/v1/profiles/{profile_id}/pages/hover")
-def hover_profile_page(profile_id: str, payload: dict[str, Any]):
+async def hover_profile_page(profile_id: str, payload: dict[str, Any]):
     directory = _running_chromium_dir(profile_id)
     selector = payload.get("selector")
     x = payload.get("x")
     y = payload.get("y")
     try:
         return {
-            "data": cdp.hover(
+            "data": await cdp_async.dispatch(
+                "hover",
                 directory,
                 str(selector) if selector is not None else None,
                 x=float(x) if x is not None else None,
@@ -367,7 +377,7 @@ def hover_profile_page(profile_id: str, payload: dict[str, Any]):
 
 
 @router.post("/api/v1/profiles/{profile_id}/pages/drag")
-def drag_profile_page(profile_id: str, payload: dict[str, Any]):
+async def drag_profile_page(profile_id: str, payload: dict[str, Any]):
     directory = _running_chromium_dir(profile_id)
     src_sel = payload.get("source_selector")
     tgt_sel = payload.get("target_selector")
@@ -375,7 +385,8 @@ def drag_profile_page(profile_id: str, payload: dict[str, Any]):
     tx, ty = payload.get("target_x"), payload.get("target_y")
     try:
         return {
-            "data": cdp.drag(
+            "data": await cdp_async.dispatch(
+                "drag",
                 directory,
                 source_selector=str(src_sel) if src_sel else None,
                 target_selector=str(tgt_sel) if tgt_sel else None,
@@ -393,7 +404,7 @@ def drag_profile_page(profile_id: str, payload: dict[str, Any]):
 
 
 @router.post("/api/v1/profiles/{profile_id}/pages/scroll")
-def scroll_profile_page(profile_id: str, payload: dict[str, Any] | None = None):
+async def scroll_profile_page(profile_id: str, payload: dict[str, Any] | None = None):
     directory = _running_chromium_dir(profile_id)
     body = payload or {}
     selector = body.get("selector")
@@ -401,7 +412,8 @@ def scroll_profile_page(profile_id: str, payload: dict[str, Any] | None = None):
     y = body.get("y")
     try:
         return {
-            "data": cdp.scroll(
+            "data": await cdp_async.dispatch(
+                "scroll",
                 directory,
                 delta_x=float(body.get("delta_x", 0.0)),
                 delta_y=float(body.get("delta_y", 600.0)),
@@ -418,11 +430,12 @@ def scroll_profile_page(profile_id: str, payload: dict[str, Any] | None = None):
 
 
 @router.post("/api/v1/profiles/{profile_id}/pages/wait")
-def wait_profile_page(profile_id: str, payload: dict[str, Any]):
+async def wait_profile_page(profile_id: str, payload: dict[str, Any]):
     directory = _running_chromium_dir(profile_id)
     try:
         return {
-            "data": cdp.wait_for(
+            "data": await cdp_async.dispatch(
+                "wait_for",
                 directory,
                 selector=str(payload.get("selector") or ""),
                 text=str(payload.get("text") or ""),
@@ -437,15 +450,40 @@ def wait_profile_page(profile_id: str, payload: dict[str, Any]):
 
 
 @router.post("/api/v1/profiles/{profile_id}/pages/history")
-def history_profile_page(profile_id: str, payload: dict[str, Any]):
+async def history_profile_page(profile_id: str, payload: dict[str, Any]):
     directory = _running_chromium_dir(profile_id)
     try:
         return {
-            "data": cdp.navigate_history(
+            "data": await cdp_async.dispatch(
+                "navigate_history",
                 directory,
                 str(payload.get("action") or "back"),
                 target_id=str(payload.get("target_id") or ""),
                 timeout=float(payload.get("timeout") or 15.0),
+            )
+        }
+    except cdp.CDPError as exc:
+        _raise_cdp_error(exc)
+
+
+@router.post("/api/v1/profiles/{profile_id}/pages/capture-network")
+async def capture_profile_page_network(profile_id: str, payload: dict[str, Any]):
+    directory = _running_chromium_dir(profile_id)
+    raw_pats = payload.get("url_patterns") or []
+    if isinstance(raw_pats, str):
+        raw_pats = [raw_pats]
+    try:
+        return {
+            "data": await cdp_async.dispatch(
+                "capture_network_json",
+                directory,
+                str(payload.get("url") or ""),
+                [str(p) for p in raw_pats if str(p).strip()],
+                target_id=str(payload.get("target_id") or ""),
+                timeout=float(payload.get("timeout") or 8.0),
+                min_captures=int(payload.get("min_captures") or 1),
+                max_captures=int(payload.get("max_captures") or 6),
+                settle_seconds=float(payload.get("settle_seconds") if payload.get("settle_seconds") is not None else 0.35),
             )
         }
     except cdp.CDPError as exc:

@@ -340,7 +340,7 @@ PY
 
 1. `moltskin/__init__.py`：`__version__ = "X.Y.Z-beta"`
 2. `NOTICE`：补丁数与 Chromium 版本号
-3. `README.md`、`README.zh-CN.md` 及全部 18 份多语言 `README.<lang>.md`：
+3. `README.md`、`docs/i18n/README.zh-CN.md` 及全部 18 份多语言 `docs/i18n/README.<lang>.md`：
    - **禁止**在 GitHub Release 实际上传安装包之前提前放出会返回 404 的下载链接；
    - 诚实区分已发布预编译包版本与源码版本（例如 Windows 预编译包若仍为旧版，必须如实标注）；
    - 未正式发包的移动端（iOS/Android）不写入 README。

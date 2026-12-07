@@ -1,3 +1,4 @@
+from moltskin.services.core.web_templates import render_index_html
 """Per-profile hardware overrides and anti-correlation surfaces."""
 
 import http.server
@@ -44,8 +45,7 @@ def test_hardware_seed_is_stable_and_distinct():
 
 
 def test_editor_exposes_hardware_concurrency_and_memory_fields():
-    from pathlib import Path
-    html = (Path(__file__).resolve().parents[1] / "web" / "index.html").read_text(encoding="utf-8")
+    html = render_index_html()
     for control_id in ("fHardwareConcurrency", "bHardwareConcurrency", "fDeviceMemory", "bDeviceMemory"):
         assert f'id="{control_id}"' in html
 

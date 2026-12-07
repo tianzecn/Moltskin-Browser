@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 from contextlib import ExitStack
+from html import unescape as html_unescape
 import hmac
 import json
+import os
 import re
 import sqlite3
+import time
 from typing import Any
+import urllib.error
+import urllib.request
+import xml.etree.ElementTree as ET
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
@@ -500,3 +506,159 @@ def put_settings(payload: dict[str, Any]):
         if key in allowed:
             db.set_setting(key, value)
     return get_settings()
+
+
+_GITHUB_RELEASES_API = "https://api.github.com/repos/yushui2022/Moltskin-Browser/releases?per_page=12"
+_GITHUB_RELEASES_ATOM = "https://github.com/yushui2022/Moltskin-Browser/releases.atom"
+_GITHUB_RELEASES_WEB = "https://github.com/yushui2022/Moltskin-Browser/releases"
+_UPDATE_CACHE: dict[str, Any] = {"ts": 0.0, "data": None}
+_UPDATE_CACHE_TTL = 600.0
+
+
+def _parse_semver(raw: str) -> tuple[int, int, int, int, int]:
+    """Compare tags like v0.13.0-beta < v0.13.0 < v0.14.0-alpha.1 < v0.14.0-beta.2 < v0.14.0."""
+    s = (raw or "").strip().lstrip("vV")
+    m = re.match(r"^(\d+)\.(\d+)(?:\.(\d+))?(?:-([a-zA-Z]+)(?:\.?(\d+))?)?", s)
+    if not m:
+        return (0, 0, 0, 0, 0)
+    major, minor, patch = int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)
+    pre = (m.group(4) or "").lower()
+    pre_num = int(m.group(5) or 0)
+    pre_rank = 3 if not pre else (2 if pre.startswith("rc") else (1 if pre.startswith("beta") else 0))
+    return (major, minor, patch, pre_rank, pre_num)
+
+
+def _fetch_releases_from_atom() -> list[dict[str, Any]]:
+    """Fetch releases from GitHub's public Atom feed (no 60 req/hr IP rate limit)."""
+    req = urllib.request.Request(
+        _GITHUB_RELEASES_ATOM,
+        headers={"Accept": "application/atom+xml, application/xml", "User-Agent": f"Moltskin/{__version__}"},
+    )
+    with urllib.request.urlopen(req, timeout=6.0) as resp:
+        xml_bytes = resp.read()
+    root = ET.fromstring(xml_bytes)
+    ns = {"a": "http://www.w3.org/2005/Atom"}
+    out: list[dict[str, Any]] = []
+    for entry in root.findall("a:entry", ns):
+        link_el = entry.find("a:link", ns)
+        href = (link_el.attrib.get("href") or "").strip() if link_el is not None else ""
+        tag = href.rsplit("/tag/", 1)[-1].strip() if "/tag/" in href else ""
+        if not tag:
+            id_text = (entry.findtext("a:id", "", ns) or "").strip()
+            tag = id_text.rsplit("/", 1)[-1]
+        title = (entry.findtext("a:title", "", ns) or tag).strip()
+        updated = (entry.findtext("a:updated", "", ns) or "").strip()
+        raw_html = entry.findtext("a:content", "", ns) or ""
+        plain = re.sub(r"<[^>]+>", " ", html_unescape(raw_html))
+        plain = re.sub(r"[ \t]+", " ", plain)
+        out.append(
+            {
+                "tag_name": tag,
+                "name": title,
+                "draft": False,
+                "html_url": href or f"{_GITHUB_RELEASES_WEB}/tag/{tag}",
+                "published_at": updated,
+                "body": plain.strip(),
+                "assets": [],
+            }
+        )
+    return out
+
+
+def _fetch_github_releases() -> list[dict[str, Any]]:
+    token = (os.getenv("GITHUB_TOKEN") or "").strip()
+    if token:
+        try:
+            req = urllib.request.Request(
+                _GITHUB_RELEASES_API,
+                headers={
+                    "Accept": "application/vnd.github+json",
+                    "Authorization": f"Bearer {token}",
+                    "User-Agent": f"Moltskin/{__version__}",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=5.0) as resp:
+                raw = json.loads(resp.read().decode("utf-8", errors="replace"))
+            if isinstance(raw, list):
+                return raw
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+            pass
+    return _fetch_releases_from_atom()
+
+
+def _pick_asset_url(assets: list[dict[str, Any]], fallback_url: str) -> str:
+    fam = (getattr(host_platform, "family", "") or "").lower()
+    exts = (".dmg", ".pkg") if fam == "macos" else ((".exe", ".msi", ".zip") if fam == "windows" else (".AppImage", ".deb", ".tar.gz"))
+    for ext in exts:
+        for a in assets:
+            name = str(a.get("name") or "")
+            url = str(a.get("browser_download_url") or "")
+            if url and name.lower().endswith(ext.lower()) and "kernel" not in name.lower():
+                return url
+    return fallback_url
+
+
+@router.get("/api/v1/system/update-check")
+def check_system_update(force: bool = False):
+    """Check GitHub Releases for a newer Moltskin application version."""
+    now_ts = time.time()
+    if not force and _UPDATE_CACHE["data"] is not None and (now_ts - float(_UPDATE_CACHE["ts"])) < _UPDATE_CACHE_TTL:
+        return {"data": _UPDATE_CACHE["data"]}
+
+    cur_ver = str(__version__).strip()
+    cur_tuple = _parse_semver(cur_ver)
+    try:
+        releases = _fetch_github_releases()
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        return {
+            "data": {
+                "current_version": cur_ver,
+                "latest_version": cur_ver,
+                "has_update": False,
+                "release_url": _GITHUB_RELEASES_WEB,
+                "download_url": _GITHUB_RELEASES_WEB,
+                "release_name": "",
+                "published_at": "",
+                "notes": "",
+                "error": f"无法连接 GitHub 检查更新：{exc}",
+            }
+        }
+
+    app_releases = [
+        r
+        for r in releases
+        if isinstance(r, dict)
+        and not r.get("draft")
+        and re.match(r"^v?\d+\.\d+", str(r.get("tag_name") or "").strip())
+    ]
+    if not app_releases:
+        result = {
+            "current_version": cur_ver,
+            "latest_version": cur_ver,
+            "has_update": False,
+            "release_url": _GITHUB_RELEASES_WEB,
+            "download_url": _GITHUB_RELEASES_WEB,
+            "release_name": "",
+            "published_at": "",
+            "notes": "",
+        }
+    else:
+        latest = max(app_releases, key=lambda r: _parse_semver(str(r.get("tag_name") or "")))
+        latest_tag = str(latest.get("tag_name") or "").strip()
+        latest_ver = latest_tag.lstrip("vV")
+        rel_url = str(latest.get("html_url") or _GITHUB_RELEASES_WEB)
+        assets = latest.get("assets") if isinstance(latest.get("assets"), list) else []
+        body_lines = [ln.strip() for ln in str(latest.get("body") or "").splitlines() if ln.strip()][:8]
+        result = {
+            "current_version": cur_ver,
+            "latest_version": latest_ver,
+            "has_update": _parse_semver(latest_ver) > cur_tuple,
+            "release_name": str(latest.get("name") or latest_tag),
+            "release_url": rel_url,
+            "download_url": _pick_asset_url(assets, rel_url),
+            "published_at": str(latest.get("published_at") or ""),
+            "notes": "\n".join(body_lines)[:480],
+        }
+    _UPDATE_CACHE["ts"] = now_ts
+    _UPDATE_CACHE["data"] = result
+    return {"data": result}

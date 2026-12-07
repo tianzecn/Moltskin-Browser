@@ -1,0 +1,112 @@
+  <!-- ============ 右侧可拉出多窗口中控栏（Side Agent） ============ -->
+  <aside class="agent-dock" id="agentDock" aria-label="AI 中控侧栏">
+    <div class="agent-drop-overlay" id="agentDropOverlay" hidden><span>松开即可添加到 AI 对话（支持采集接口或浏览器窗口）</span></div>
+    <div class="agent-resize-grip" id="agentResizeGrip" role="separator" tabindex="0" aria-orientation="vertical" aria-label="调节中控宽度（左右方向键调节，双击恢复默认）" title="拖动调节宽度，双击恢复默认"></div>
+    <div class="agent-head">
+      <div class="agent-head-title">
+        <strong id="agentTitleText" hidden></strong>
+      </div>
+      <div class="agent-head-actions">
+        <button class="agent-icon-btn" type="button" id="agentThreadsBtn" title="历史对话" aria-label="历史对话记录" aria-expanded="false" aria-haspopup="dialog" aria-controls="agentThreadHistory" popovertarget="agentThreadHistory"><svg class="i"><use href="#i-history"/></svg></button>
+        <button class="agent-icon-btn" type="button" id="agentWideBtn" title="宽屏视图" aria-label="切换宽屏模式"><svg class="i"><use href="#i-expand"/></svg></button>
+        <button class="agent-icon-btn" type="button" id="agentResetBtn" title="新建对话" aria-label="新建对话"><svg class="i"><use href="#i-plus"/></svg></button>
+        <button class="agent-collapse-pill" type="button" id="agentCollapseBtn" title="向右收起 AI 中控栏 (⌘J)" aria-label="收起右侧中控栏"><span>收起</span><svg class="i"><use href="#i-panel-right"/></svg></button>
+      </div>
+    </div>
+
+    <section class="thread-history" id="agentThreadHistory" popover="auto" role="dialog" aria-label="历史对话">
+      <header class="thread-history-head">
+        <label class="thread-history-search">
+          <svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
+          <input type="text" id="agentHistorySearch" aria-label="搜索历史对话" placeholder="搜索标题、回复摘要或关联窗口…" autocomplete="off" autofocus>
+          <button type="button" class="thread-history-clear" id="agentHistoryClearBtn" aria-label="清空搜索" hidden><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+        </label>
+        <button type="button" class="thread-history-new-btn" id="agentHistoryNewBtn" title="开启新对话">
+          <svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span>新对话</span>
+        </button>
+      </header>
+      <div class="thread-history-list" id="agentHistoryList"></div>
+      <footer class="thread-history-foot">
+        <span id="agentHistoryCount" role="status"></span>
+        <span class="thread-history-keys" aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> 选择 <span class="key-sep">·</span> <kbd>↵</kbd> 打开 <span class="key-sep">·</span> <kbd>Esc</kbd> 关闭</span>
+      </footer>
+    </section>
+
+    <!-- 多窗口可切换 / 同屏宫格实时监视器 -->
+    <div class="agent-monitor" id="agentLiveMonitor" hidden>
+      <div class="agent-monitor-bar">
+        <span class="agent-live-pill" id="agentLivePill">实时</span>
+        <div class="agent-monitor-tabs" id="agentMonitorTabs">
+          <span id="agentMonitorLabel">窗口画面</span>
+        </div>
+        <div class="agent-monitor-actions">
+          <button type="button" class="agent-seg-btn" id="agentMonitorTakeoverBtn" title="在 Moltskin 内嵌大屏直接点击、输入、扫码">接管操控</button>
+          <button type="button" class="agent-seg-btn" id="agentMonitorGridBtn" hidden>同屏</button>
+          <button type="button" class="agent-icon-btn" id="agentMonitorRefreshBtn" title="刷新画面" aria-label="刷新当前窗口画面"><svg class="i"><use href="#i-refresh"/></svg></button>
+          <button type="button" class="agent-icon-btn" id="agentHideMonitorBtn" title="隐藏" aria-label="隐藏实时画面"><svg class="i"><use href="#i-x"/></svg></button>
+        </div>
+      </div>
+      <div class="agent-monitor-single" id="agentMonitorSingle">
+        <div class="agent-monitor-stage single-stage" id="agentMonitorSingleStage">
+          <img id="agentMonitorImg" width="1280" height="800" alt="当前操控窗口实时画面">
+          <div class="mon-stage-placeholder" id="agentMonitorSingleEmpty" hidden><span>正在同步浏览器实时画面…</span></div>
+          <div class="ai-cursor-layer" id="agentSingleCursorLayer"></div>
+        </div>
+      </div>
+      <div class="agent-monitor-grid" id="agentMonitorGrid" hidden></div>
+    </div>
+
+    <div class="agent-scroll" id="agentChatScroll">
+      <div class="agent-welcome" id="agentWelcome">
+        <div class="agent-welcome-hero" id="agentWelcomeHero">
+          <span class="agent-welcome-totem" aria-hidden="true">
+            <svg viewBox="2 2 188 132" fill="currentColor">
+              <path d="M24 85c-12 2-17 15-12 26 6 15 24 21 40 14 17-7 25-20 29-42l4-14-16-9-6 28c-3 19-14 29-25 29-11 0-19-7-18-16 0-6 4-10 9-10 5 0 7 4 6 7-.6 2-2 3-4 4 7 2 13-2 13-9 0-9-9-12-20-8Z"/>
+              <path fill-rule="evenodd" d="M61 96c4-14-1-32 10-48 12-18 33-27 54-25l10 1 13-13q3-3 6 0l28 30q4 4 0 8l-2 2q-7 3.8-17 4.2 6 2.9 12 2.1c-9 11.7-21.9 16.7-40 17.7-11 10-24 16-38 17-15 1-22-3-27-6Zm93-64a6 6 0 1 0 0 12 6 6 0 1 0 0-12Z"/>
+              <path d="m130 71 5 18 13-1-4 6-15 2q-4 0-6-4l-7-12ZM92 82l12 5-12 13 12-1-5 7-16 1q-5 0-3-5Z"/>
+            </svg>
+          </span>
+          <h3 id="agentWelcomeTitle">早安，窗外已是万里</h3>
+        </div>
+      </div>
+      <div id="agentTimeline" role="log" aria-live="polite" aria-relevant="additions"></div>
+    </div>
+
+    <div class="agent-foot">
+      <div class="agent-composer" id="agentComposerBox">
+        <div class="agent-context-row">
+          <button type="button" class="agent-pin-add" id="agentPinAddBtn" title="引用指定浏览器窗口"><svg class="i" aria-hidden="true"><use href="#i-at"/></svg><span>引用窗口</span></button>
+          <div class="agent-pin-bar" id="agentPinnedChips"></div>
+        </div>
+        <textarea id="agentInput" rows="2" aria-label="输入指令" placeholder="交代一声，或输入 @ 点选哪一扇窗…"></textarea>
+        <div class="agent-composer-bar" id="agentPinBar">
+          <select class="agent-model-select" id="agentModelSelect" aria-label="选择模型">
+            <option value="deepseek-chat">DeepSeek V4.1 Flash</option>
+            <option value="deepseek-reasoner">DeepSeek R1</option>
+          </select>
+          <span class="agent-composer-spacer"></span>
+          <div class="agent-mode-wrap" id="agentModeWrap" title="操作账号与最终发布前均需人工审批">
+            <svg class="i" aria-hidden="true"><use href="#i-shield"/></svg>
+            <select class="agent-mode-select" id="agentModeSelect" aria-label="安全执行模式">
+              <option value="confirm_account">审批模式</option>
+              <option value="confirm_publish">自动模式</option>
+              <option value="auto">Solo模式</option>
+            </select>
+          </div>
+          <div class="agent-composer-actions">
+            <button type="button" class="agent-voice-btn" id="agentVoiceBtn" title="语音输入指令" aria-label="语音输入">
+              <svg class="voice-svg" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <rect class="vb vb-1" x="5.2" y="9.8" width="2.2" height="6.8" rx="1.1" fill="currentColor"/>
+                <rect class="vb vb-2" x="9.6" y="7.0" width="2.2" height="11.8" rx="1.1" fill="currentColor"/>
+                <rect class="vb vb-3" x="14.0" y="10.8" width="2.2" height="5.8" rx="1.1" fill="currentColor"/>
+                <path class="vb-star" d="M18.3 3.6l.95 2.15 2.15.95-2.15.95-.95 2.15-.95-2.15-2.15-.95 2.15-.95.95-2.15z" fill="currentColor"/>
+              </svg>
+            </button>
+            <button type="button" class="agent-stop-btn" id="agentStopBtn" title="停止" aria-label="停止" hidden><svg class="i"><use href="#i-stop"/></svg></button>
+            <button type="button" class="agent-send-btn" id="agentSendBtn" title="发送 (Enter)" aria-label="发送"><svg class="i"><use href="#i-send"/></svg></button>
+          </div>
+        </div>
+      </div>
+      <div class="agent-mode-hint" id="agentModeHint"></div>
+    </div>
+  </aside>

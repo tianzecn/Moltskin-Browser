@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .agent_skills import router as agent_skills_router
 from .ai_web import router as ai_web_router
 from .backup_sync import router as backup_sync_router
 from .cookies import router as cookies_router
@@ -35,6 +36,7 @@ ALL_ROUTERS = (
     extensions_router,
     jobs_router,
     kernels_router,
+    agent_skills_router,
     schedules_router,
     backup_sync_router,
     memory_pool_router,
@@ -46,6 +48,7 @@ ALL_ROUTERS = (
 
 __all__ = [
     "ALL_ROUTERS",
+    "agent_skills_router",
     "ai_web_router",
     "backup_sync_router",
     "cookies_router",

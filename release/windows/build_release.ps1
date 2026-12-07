@@ -45,7 +45,7 @@ try {
     & rc.exe /nologo /fo $ResFile "launcher.rc"
     if ($LASTEXITCODE -ne 0) { throw "rc.exe failed (run from a VS 2022 x64 Developer PowerShell)" }
 
-    & cl.exe /nologo /O2 /EHsc /DUNICODE /D_UNICODE /Fo"$BuildTmp\" "launcher.cpp" $ResFile /Fe:$LauncherExe /link /SUBSYSTEM:WINDOWS
+    & cl.exe /nologo /O2 /EHsc /DUNICODE /D_UNICODE /Fo"$BuildTmp\" "launcher.cpp" $ResFile /Fe:$LauncherExe /link /SUBSYSTEM:WINDOWS user32.lib
     if ($LASTEXITCODE -ne 0) { throw "cl.exe failed (run from a VS 2022 x64 Developer PowerShell)" }
 } finally {
     Pop-Location
@@ -75,13 +75,14 @@ $Artifacts = @($ZipPath)
 if (-not $SkipInstaller) {
     $IsccCandidates = @(
         (Get-Command "ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue),
+        "${env:LOCALAPPDATA}\Programs\Inno Setup 6\ISCC.exe",
         "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
         "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
     ) | Where-Object { $_ -and (Test-Path $_) }
 
     if ($IsccCandidates.Count -gt 0) {
         Write-Host "==> [4/5] Building Moltskin-$Version-Setup-x64.exe via Inno Setup..." -ForegroundColor Cyan
-        $Iscc = $IsccCandidates[0]
+        $Iscc = @($IsccCandidates)[0]
         & $Iscc "/DAppVersion=$Version" "/DBundleDir=$BundleDir" "/DOutputDir=$OutputRoot" (Join-Path $WinDir "MoltskinSetup.iss")
         if ($LASTEXITCODE -ne 0) { throw "ISCC.exe failed" }
         $SetupExe = Join-Path $OutputRoot "Moltskin-$Version-Setup-x64.exe"

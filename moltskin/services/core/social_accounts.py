@@ -529,6 +529,35 @@ _DETECT_AUTH_FIELDS_JS = """
 """
 
 
+def _host_matches_allowlist(
+    url: str,
+    *,
+    allowed_platforms: list[str] | tuple[str, ...] | None = None,
+    allowed_hosts: list[str] | tuple[str, ...] | None = None,
+) -> tuple[bool, str]:
+    """Verify that `url` belongs to one of the bound platforms or explicit allowed hosts."""
+    raw = (url or "").strip()
+    parsed = urlparse(raw)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme not in ("http", "https") or not host:
+        return False, host or "(empty)"
+    if parsed.scheme == "http" and host not in ("127.0.0.1", "localhost"):
+        return False, host
+    if allowed_platforms:
+        matched_plat = match_platform_for_url(raw)
+        norm_allowed = {normalize_platform(p) for p in allowed_platforms if p}
+        if matched_plat and matched_plat in norm_allowed:
+            return True, host
+    if allowed_hosts:
+        for dom in allowed_hosts:
+            d = (dom or "").strip().lower().lstrip(".")
+            if not d:
+                continue
+            if host == d or host.endswith(f".{d}"):
+                return True, host
+    return False, host
+
+
 def autofill_credentials(
     profile_dir: str,
     *,
@@ -538,11 +567,26 @@ def autofill_credentials(
     target_id: str = "",
     submit: bool = False,
     speed: float = 1.15,
+    allowed_platforms: list[str] | tuple[str, ...] | None = None,
+    allowed_hosts: list[str] | tuple[str, ...] | None = None,
+    enforce_domain: bool = False,
 ) -> dict[str, Any]:
     """Detect visible login / password / 2FA fields in isolated world and human-type them."""
     with cdp.CDPBrowserSession(profile_dir) as session:
         sid, target = session.attach_page(target_id)
         detected = session.eval_isolated(sid, _DETECT_AUTH_FIELDS_JS) or {}
+
+    target_url = str(detected.get("url") or target.get("url") or "")
+    if enforce_domain or allowed_platforms or allowed_hosts:
+        ok, host = _host_matches_allowlist(
+            target_url,
+            allowed_platforms=allowed_platforms,
+            allowed_hosts=allowed_hosts,
+        )
+        if not ok:
+            raise ValueError(
+                f"安全拦截：当前页面域名（{host}）不在该窗口绑定的平台或允许域名白名单内，已拒绝自动填表以防钓鱼泄密。"
+            )
 
     tid = target["target_id"]
     filled_fields: list[str] = []

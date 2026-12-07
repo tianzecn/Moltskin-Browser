@@ -101,7 +101,7 @@ Chromium 窗口可在「WebGL 显卡型号」选择 Apple、Intel、NVIDIA 或 A
 
 ### 自动化标记与 WebRTC
 
-Moltskin Chromium 启动时固定传入 `--moltskin-hide-webdriver`，因此即使窗口被 Playwright、CDP 或其他自动化客户端启动，网页读取的 `navigator.webdriver` 仍为 `false`。这是正交补丁 `0010-cdp-and-automation-stealth.patch`（92 行，2 个文件，整合原 `0009` 与 `0030`，负责关闭 `AutomationControlled` 与自动化提示栏）的行为；而免 `Runtime.enable` 的隔离世界 CDP 调度与拟人鼠标/击键/滚动位于 Python 层 `moltskin/services/core/cdp.py`。实机回归见 `../tests/test_chromium_webdriver.py`。
+Moltskin Chromium 启动时固定传入 `--moltskin-hide-webdriver`，因此即使窗口被 Playwright、CDP 或其他自动化客户端启动，网页读取的 `navigator.webdriver` 仍为 `false`。这是正交补丁 `0010-cdp-and-automation-stealth.patch`（30 行，1 个文件，负责关闭 `AutomationControlled` 与自动化提示栏）的行为；而免 `Runtime.enable` 的隔离世界 CDP 调度与拟人鼠标/击键/滚动位于 Python 层 `moltskin/services/core/cdp.py`。实机回归见 `../tests/test_chromium_webdriver.py`。
 
 窗口绑定固定代理时，启动参数还会加入 `--force-webrtc-ip-handling-policy=disable_non_proxied_udp`，避免 WebRTC 通过非代理 UDP 暴露本机出口。未绑定代理的窗口保留 Chromium 默认策略；STUN、媒体传输和 UDP 地址替换仍需按站点单独验收。
 

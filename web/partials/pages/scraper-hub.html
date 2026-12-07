@@ -1,0 +1,117 @@
+    <!-- ============ 数据采集工作台 1：网页数据采集（单页与多页合一，零重复） ============ -->
+    <section class="page" id="page-scraper-hub" data-page="scraper-hub">
+      <header class="page-head">
+        <div class="page-title">
+          <h1>网页数据采集</h1>
+          <p>支持按网址、按关键词搜索、抓目录子链接与 AI 自由提取；可一键导出 Excel、Markdown 或保存网页截图</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn" type="button" id="scraperGoCliBtn"><svg class="i" aria-hidden="true"><use href="#i-globe"/></svg><span>采集接口市场 (211 个接口)</span></button>
+          <button class="btn primary" type="button" id="scraperNewJobBtn"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span>新建采集</span></button>
+        </div>
+      </header>
+      <div class="scroll" style="padding-bottom:28px">
+        <div class="aiw-quick-bar" aria-label="按常用场景快速新建采集">
+          <span class="aiw-quick-label">快捷场景</span>
+          <div class="aiw-quick-list" id="scraperScenarioGrid"></div>
+        </div>
+
+        <!-- 仅在有正在打开的小号窗口时自动浮现，未打开任何窗口时完全隐藏 -->
+        <div class="aiw-quick-bar" id="scraperLiveOpenBar" style="margin-bottom:12px;justify-content:space-between;flex-wrap:wrap" hidden>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0">
+            <span class="ops-badge ok">已打开窗口直接抓</span>
+            <select class="select" id="slLiveTemplate" style="width:auto;min-width:175px;height:30px;font-size:12px" aria-label="提取内容类型">
+              <option value="kol_contact">提取：达人账号 / 粉丝 / 邮箱</option>
+              <option value="b2b_lead_directory">提取：官网邮箱 / 电话</option>
+              <option value="ecommerce_product_reviews">提取：商品价格 / 差评</option>
+              <option value="article_markdown">提取：文章正文转 Markdown</option>
+              <option value="list_table_items">提取：网页列表 / 表格</option>
+              <option value="social_pain_points">提取：评论区舆情痛点</option>
+            </select>
+            <div id="slRunningWinButtons" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"></div>
+          </div>
+        </div>
+        <div id="slLiveResultBanner" style="margin-bottom:12px" hidden></div>
+
+        <div class="card" id="scraperJobsWrap" style="padding:0;overflow:hidden">
+          <div class="aiw-toolbar">
+            <select class="select" id="scraperJobTplFilter" style="width:auto;min-width:165px" aria-label="按采集类型筛选">
+              <option value="all">全部采集类型</option>
+              <option value="ai_prompt">AI 按要求自由提取</option>
+              <option value="kol_contact">社媒达人主页与邮箱</option>
+              <option value="b2b_lead_directory">企业官网 / 黄页联系方式</option>
+              <option value="ecommerce_product_reviews">电商商品价格与差评</option>
+              <option value="article_markdown">文章 / 新闻转 Markdown</option>
+              <option value="list_table_items">网页列表 / 排行榜 / 表格</option>
+              <option value="social_pain_points">论坛 / 评论区舆情痛点</option>
+              <option value="job_listing">招聘岗位 / 分类黄页</option>
+              <option value="custom_schema">自定义字段提取</option>
+            </select>
+            <button class="btn icon" type="button" id="scraperRefreshBtn" title="刷新任务列表" aria-label="刷新任务列表"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+            <div style="margin-left:auto;display:flex;align-items:center;gap:10px">
+              <button class="ecom-posture-act" type="button" id="scraperQuickViewRecsBtn" hidden>已抓 0 条结果 · 查看导出 →</button>
+              <span class="sub-count" id="scraperJobsCount" style="white-space:nowrap">共 0 个任务</span>
+            </div>
+          </div>
+          <div>
+            <table class="grid aiw-table" aria-label="网页采集任务列表">
+              <colgroup>
+                <col style="width:33%">
+                <col style="width:25%">
+                <col style="width:15%">
+                <col style="width:15%">
+                <col style="width:12%">
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>任务名称 / 采集类型</th>
+                  <th>使用窗口与省内存设置</th>
+                  <th>抓取进度</th>
+                  <th>状态</th>
+                  <th style="text-align:right">操作</th>
+                </tr>
+              </thead>
+              <tbody id="scraperJobsRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 数据采集工作台：采集窗口（全局共用一个） ============ -->
+    <section class="page" id="page-scraper-windows" data-page="scraper-windows">
+      <header class="page-head">
+        <div class="page-title">
+          <h1>采集窗口</h1>
+          <p>给每个窗口设置能否用来做数据采集：拒绝、使用前询问，或允许完全使用</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn" type="button" id="swManageBtn"><svg class="i" aria-hidden="true"><use href="#i-window"/></svg>管理指纹窗口</button>
+          <button class="btn" type="button" id="swCreateBtn" hidden><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span>恢复默认「数据采集」窗口</span></button>
+          <button class="btn primary" type="button" id="swNewBtn"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span>新建采集窗口</span></button>
+        </div>
+      </header>
+      <div class="scroll" style="padding-bottom:28px">
+        <div class="rw-legend">
+          <span><b>作为默认且允许完全使用</b>优先在此窗口静默采集，不再询问</span>
+          <span><b>使用前询问</b>（默认）采集前弹卡片，由你选窗口</span>
+          <span><b>允许完全使用</b>允许直接用于采集（非默认首选）</span>
+          <span><b>拒绝作为采集窗口</b>不会出现在选择里，也不会被使用</span>
+        </div>
+        <section class="sw-default-hero" id="swDefaultCard" hidden aria-label="默认免登录采集窗口"></section>
+        <div class="card rw-card">
+          <div class="rw-toolbar">
+            <strong id="swListTitle">可选窗口</strong>
+            <span class="muted" id="swCount" style="margin-left:auto;font-size:12px"></span>
+          </div>
+          <div class="list-scroll">
+            <table class="grid rw-table" id="swTable">
+              <caption class="sr-only">可作为采集窗口的指纹窗口</caption>
+              <thead><tr id="swHead"></tr></thead>
+              <tbody id="swRows"></tbody>
+            </table>
+          </div>
+        </div>
+        <p class="muted rw-note">开启「店铺防关联保护」的窗口不会出现在这里。「允许完全使用」只会使用窗口里已登录的会话，不会自动填写账号密码；运营号窗口设为允许会增加账号风控风险。</p>
+      </div>
+    </section>

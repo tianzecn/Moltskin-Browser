@@ -55,7 +55,7 @@ xattr -dr com.apple.quarantine "/你的路径/Moltskin-0.9.0-beta.1-macOS-arm64"
 - **代理地区轮换自动跟随与 WebRTC 说明**：新增 `locale_auto` 状态位，代理切换出口国家或重测时自动同步刷新绑定窗口的时区与语言（手动锁定值除外）；WebRTC 策略通过禁用非代理 UDP 与 `--moltskin-webrtc-public-ip` 重写 IPv4 STUN/SDP 公网候选地址（实网 TURN 中继与原生 IPv6 媒体路径取决于上游代理能力）。
 
 ### 4. 对标商用旗舰的社媒矩阵套件、智能代理解析与全新工作台设计
-- **全站官方品牌矢量图标与多平台绑定**：覆盖 TikTok、X、Instagram、YouTube、Reddit、Discord、Facebook、LinkedIn、Telegram、Pinterest、Amazon，内置 `Fernet` 加密凭证库、实时 6 位 2FA（RFC 6238 TOTP）动态码、一键生物特征填表、无痕多窗口同步器、共享书签栏与 Cookie Robot 预热养号。
+- **全站官方品牌矢量图标与多平台绑定**：覆盖 TikTok、X、Instagram、YouTube、Reddit、Discord、Facebook、LinkedIn、Telegram、Pinterest、Amazon，内置 `Fernet` 加密凭证库、实时 6 位 2FA（RFC 6238 TOTP）动态码、一键表单自动填充、多窗口同步器、共享书签栏与书签定时预加载。
 - **智能代理解析与加密认证桥修复**：支持直接粘贴 Decodo / Oxylabs 等代理商整段 `curl -U ... -x ...` 命令，修复加密代理账密二次校验比对问题，全程通过本地回环认证桥免弹窗直连。
 - **工作台视觉精修**：内置离线 `Outfit 650` 几何品牌字标（`moltskin-wordmark.woff2`）、克制统一的黑白灰架构台账、侧栏快速查找（`⌘K`）与原生隐态变色龙留白空态。
 

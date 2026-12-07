@@ -1,0 +1,1383 @@
+<!-- 创建 / 编辑环境 -->
+<dialog class="mask" id="profileMask" aria-labelledby="profileModalTitle">
+  <div class="modal profile-editor">
+    <div class="head">
+      <span id="profileModalTitle">创建窗口</span>
+      <button class="x" data-close="profileMask" aria-label="关闭窗口设置"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="editor-layout">
+      <nav class="editor-nav" aria-label="窗口设置分区">
+        <button type="button" aria-controls="profileBasics" aria-current="location"><svg class="i"><use href="#i-folder"/></svg>基本信息</button>
+        <button type="button" aria-controls="profileSocial"><svg class="i"><use href="#i-shield"/></svg>社媒与账号</button>
+        <button type="button" aria-controls="profileBrowser"><svg class="i"><use href="#i-window"/></svg>浏览器</button>
+        <button type="button" data-engine="chromium" aria-controls="profileFingerprint"><svg class="i"><use href="#i-finger"/></svg>指纹设置</button>
+        <button type="button" data-engine="chromium" aria-controls="profileHardware"><svg class="i"><use href="#i-bolt"/></svg>硬件资源</button>
+        <button type="button" aria-controls="profileNetwork"><svg class="i"><use href="#i-globe"/></svg>代理设置</button>
+        <button type="button" aria-controls="profileStartup"><svg class="i"><use href="#i-gear"/></svg>启动设置</button>
+      </nav>
+      <div class="body editor-sections">
+        <details class="editor-section" id="profileBasics" name="profile-sections" open>
+          <summary><strong>基本信息</strong><span class="editor-summary" id="fBasicSummary"></span><svg class="i"><use href="#i-chev"/></svg></summary>
+          <div class="editor-fields">
+            <div class="field full"><label for="fName">窗口名称 <span class="required-mark" aria-hidden="true">*</span></label><input class="input" id="fName" required aria-describedby="fNameError" placeholder="例如：店铺-菲律宾-01" data-initial-focus><span id="fNameError" class="hint field-error" hidden></span></div>
+            <div class="field full"><label id="fModuleLabel">所属模块（支持多选） <span class="required-mark" aria-hidden="true">*</span></label>
+              <div class="module-check-grid" id="fModule" role="group" aria-labelledby="fModuleLabel" aria-describedby="fModuleHint"></div>
+              <span class="hint" id="fModuleHint">决定这个窗口出现在哪些模块里，可多选，新建时至少选 1 个</span>
+            </div>
+            <div class="field full"><label for="fRemark">备注</label><input class="input" id="fRemark" placeholder="可选"></div>
+          </div>
+        </details>
+        <details class="editor-section" id="profileSocial" name="profile-sections">
+          <summary><strong>社媒平台与账号托管（账密 / 2FA）</strong><span class="editor-summary" id="fSocialSummary"></span><svg class="i"><use href="#i-chev"/></svg></summary>
+          <div class="editor-fields">
+            <div class="field full">
+              <div class="social-picker-head">
+                <label id="fSocialPlatformsLabel">社媒 / 业务平台（支持多选）</label>
+                <button class="btn small" type="button" id="fApplyPlatformUrl" title="将所选平台主页设为自定义启动页">设为启动页</button>
+              </div>
+              <input type="hidden" id="fSocialPlatform" value="">
+              <div class="social-picker-grid" id="fSocialPlatformsGrid" role="group" aria-labelledby="fSocialPlatformsLabel"></div>
+            </div>
+            <div class="field full" id="fPlatformCredTabsWrap" hidden>
+              <div class="social-cred-tabs-box">
+                <span class="social-cred-hint">已选多个平台：点击下方平台切换填写各自独立的账号、密码与 2FA（打开对应网站时按域名自动匹配填入）</span>
+                <div class="social-cred-tabs" id="fPlatformCredTabs" role="tablist" aria-label="切换平台账号密码"></div>
+              </div>
+            </div>
+            <div class="field full" id="fCustomSiteUrlWrap" hidden>
+              <label for="fCustomSiteUrl" id="fCustomSiteUrlLabel">自定义网站链接</label>
+              <input class="input" id="fCustomSiteUrl" type="url" dir="ltr" spellcheck="false" autocomplete="off" placeholder="例如 https://app.example.com/login">
+              <span class="hint">填写后可点上方「设为启动页」，并在密码保险箱与自动填表时按该域名匹配。</span>
+            </div>
+            <div class="field">
+              <label for="fAccountUser" id="fAccountUserLabel">登录账号 / 邮箱 / 手机</label>
+              <input class="input" id="fAccountUser" dir="ltr" spellcheck="false" autocomplete="off" placeholder="例如 @handle 或 user@example.com">
+            </div>
+            <div class="field">
+              <label for="fAccountPass" id="fAccountPassLabel">登录密码（Fernet 本地加密保存）</label>
+              <input class="input" id="fAccountPass" type="password" dir="ltr" spellcheck="false" autocomplete="new-password" placeholder="留空不修改已存密码">
+              <span class="hint" id="fAccountPassHint">打开窗口后支持一键拟人节律自动填入，避免粘贴风控。</span>
+            </div>
+            <div class="field full">
+              <label for="fTotpSecret" id="fTotpSecretLabel">2FA 密钥（Base32 或 otpauth:// 链接）</label>
+              <div class="field-row">
+                <input class="input" id="fTotpSecret" dir="ltr" spellcheck="false" autocomplete="off" style="flex:1" placeholder="例如 JBSWY3DPEHPK3PXP">
+                <button class="btn small" type="button" id="fPreviewTotpBtn">预览验证码</button>
+                <button class="btn small" type="button" id="fClearTotpBtn" hidden>解绑 2FA</button>
+              </div>
+              <span class="hint" id="fTotpHint">支持在窗口列表、窗口起始页实时生成 6 位动态码并一键填入。</span>
+            </div>
+          </div>
+        </details>
+        <details class="editor-section" id="profileBrowser" name="profile-sections">
+          <summary><strong>浏览器与系统</strong><span class="editor-summary" id="fBrowserSummary"></span><svg class="i"><use href="#i-chev"/></svg></summary>
+          <div class="editor-fields">
+            <div class="field"><label for="fEngine">浏览器内核</label>
+              <select class="select" id="fEngine"><option value="chromium">Moltskin Chromium</option></select>
+              <div class="hint" id="fEngineHint" hidden></div>
+            </div>
+            <div class="field" data-engine="chromium"><label for="fChromiumVersion">启动内核版本</label><select class="select" id="fChromiumVersion" aria-describedby="fChromiumVersionHint"><option value="">跟随本机默认</option></select><span class="hint" id="fChromiumVersionHint"></span></div>
+            <div class="field full" data-engine="chromium"><span class="hint">本机运行环境　<span id="fHostOs"></span> · <span id="fHostArch"></span></span></div>
+            <fieldset class="platform-preview" id="fPlatformPreview" data-engine="chromium"><legend>本地兼容性预览</legend></fieldset>
+            <div class="field full ua-field" data-engine="chromium">
+              <div class="ua-label"><label for="fUserAgent">User-Agent</label><button type="button" id="fResetUserAgent" disabled>恢复默认</button></div>
+              <textarea class="input" id="fUserAgent" rows="2" dir="ltr" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="留空使用所选内核的默认 User-Agent" aria-describedby="fUserAgentHint fUserAgentError"></textarea>
+              <span class="hint" id="fUserAgentHint"></span>
+              <span class="hint field-error" id="fUserAgentError" aria-live="polite" hidden></span>
+              <span class="hint">在目标窗口打开<a class="runtime-link" href="/runtime.html" target="_blank" rel="noopener">本窗口参数</a>，可核对请求头和网页读到的 UA。</span>
+            </div>
+            <div class="field full" id="fPresetInfo" hidden><span class="editor-caption" id="fPresetCaption">本次创建将使用的自洽指纹配置</span><dl id="fPresetValues" class="editor-preset"></dl></div>
+          </div>
+        </details>
+        <details class="editor-section" id="profileFingerprint" data-engine="chromium" name="profile-sections">
+          <summary><strong>指纹设置</strong><span class="editor-summary" id="fFingerprintSummary"></span><svg class="i"><use href="#i-chev"/></svg></summary>
+          <div class="editor-fields">
+            <div class="field full" id="fChromiumQuickPreset" style="padding:10px 12px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--panel-2);display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between">
+              <div style="display:flex;flex-direction:column;gap:2px;min-width:180px">
+                <strong style="font-size:12.5px">一键生成自洽真实指纹画像</strong>
+                <span class="hint" id="fChromiumPresetLabel">自动匹配 OS、UA、显卡 ANGLE 后端、屏幕尺寸、CPU/内存、微噪声、代理定位与 WebRTC IP。</span>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                <select class="select" id="fPresetOsFamily" aria-label="画像系统模板" style="width:auto;min-width:168px">
+                  <option value="auto">跟随本机原生系统（高风控推荐）</option>
+                  <option value="macos">macOS Apple Silicon</option>
+                  <option value="windows">Windows 10/11（跨系统兼容模拟）</option>
+                  <option value="linux">Linux 桌面（跨系统兼容模拟）</option>
+                  <option value="android">Android 手机（移动触控模拟）</option>
+                  <option value="ios">iPhone iOS（移动触控模拟）</option>
+                </select>
+                <button type="button" class="btn primary small" id="fGenerateChromiumPreset"><svg class="i" aria-hidden="true"><use href="#i-shuffle"/></svg><span>一键生成 / 换一套</span></button>
+              </div>
+            </div>
+            <div class="field"><label for="fBrowserLanguage">网站首选语言</label><select class="select" id="fBrowserLanguage" aria-describedby="fLanguageHint"><option value="">浏览器默认</option></select><span class="hint" id="fLanguageHint">同步网页语言、HTTP 请求头、Intl 区域及默认朗读声音（speechSynthesis），避免语言与默认语音冲突。</span></div>
+            <div class="field"><label for="fBrowserTimezone">时区</label><select class="select" id="fBrowserTimezone"><option value="">跟随系统</option></select></div>
+            <div class="field"><label for="fBrowserWindowSize">启动窗口大小</label><select class="select" id="fBrowserWindowSize" aria-describedby="fWindowSizeHint"><option value="">浏览器默认</option></select><span class="hint" id="fWindowSizeHint">窗口外框尺寸，打开后可拖动调整。</span></div>
+            <div class="field"><label for="fChromiumScreen">屏幕分辨率与像素比</label><select class="select" id="fChromiumScreen" aria-describedby="fChromiumScreenHint"><option value="">跟随系统</option></select><span class="hint" id="fChromiumScreenHint">网页读取的 screen、devicePixelRatio 和 device-width 媒体查询会保持一致。</span></div>
+            <div class="field"><label for="fChromiumPlatform">运行平台与架构</label><select class="select" id="fChromiumPlatform" aria-describedby="fChromiumPlatformHint"><option value="">跟随系统</option></select><span class="hint" id="fChromiumPlatformHint">同步 navigator.platform、User-Agent Client Hints 与 platformVersion；Windows 预设会配套字体和语音。社媒/电商建议同系统，跨系统会与 Emoji、字体和语音冲突。</span></div>
+            <div class="field"><label for="fChromiumWebgl">WebGL 显卡型号</label><select class="select" id="fChromiumWebgl" aria-describedby="fChromiumWebglHint"><option value="">跟随系统</option></select><span class="hint" id="fChromiumWebglHint">覆盖 WEBGL_debug_renderer_info 读取的厂商和型号；Windows 预设同时稳定 WebGL 参数与扩展列表。</span></div>
+            <p class="editor-note" id="fRegionHint" hidden></p>
+            <div class="field"><label for="fLocalFonts">本机字体访问</label>
+              <select class="select" id="fLocalFonts"><option value="standard">标准（由站点请求授权）</option><option value="restricted">受限（禁止枚举）</option></select>
+            </div>
+            <div class="field"><label for="fCanvasReadback">Canvas 像素读取</label>
+              <select class="select" id="fCanvasReadback" aria-describedby="fCanvasHint"><option value="standard">标准</option><option value="blocked">限制读取</option></select>
+              <span class="hint" id="fCanvasHint"></span>
+            </div>
+            <div class="field"><label for="fWebglDebugInfo">WebGL 显卡信息</label>
+              <select class="select" id="fWebglDebugInfo" aria-describedby="fWebglHint"><option value="standard">标准</option><option value="blocked">限制读取</option></select>
+              <span class="hint" id="fWebglHint"></span>
+            </div>
+            <label class="editor-switch"><span>Canvas 与 WebGL 像素噪声</span><input type="checkbox" id="fCanvasNoise" role="switch" aria-describedby="fCanvasNoiseHint"></label>
+            <div class="field full hint" id="fCanvasNoiseHint"></div>
+            <label class="editor-switch"><span>AudioContext 指纹噪声</span><input type="checkbox" id="fAudioNoise" role="switch" aria-describedby="fAudioNoiseHint"></label>
+            <div class="field full hint" id="fAudioNoiseHint"></div>
+            <div class="field"><label for="fMediaCapture">摄像头和麦克风</label>
+              <select class="select" id="fMediaCapture" aria-describedby="fMediaHint"><option value="standard">由网站请求授权</option><option value="blocked">始终阻止</option></select>
+              <span class="hint" id="fMediaHint"></span>
+            </div>
+            <div class="field"><label for="fGeolocation">地理位置</label>
+              <select class="select" id="fGeolocation" aria-describedby="fLocationHint">
+                <option value="standard">由网站请求授权</option>
+                <option value="auto">跟随代理 IP 自动拟真</option>
+                <option value="custom">自定义经纬度坐标</option>
+                <option value="blocked">始终阻止</option>
+              </select>
+              <span class="hint" id="fLocationHint"></span>
+            </div>
+            <div class="field full" id="fGeoCustomFields" hidden style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+              <div class="field"><label for="fGeoLat">纬度 (-90 ~ 90)</label><input class="input" id="fGeoLat" type="number" step="any" min="-90" max="90" placeholder="例如 34.0522"></div>
+              <div class="field"><label for="fGeoLon">经度 (-180 ~ 180)</label><input class="input" id="fGeoLon" type="number" step="any" min="-180" max="180" placeholder="例如 -118.2437"></div>
+              <div class="field"><label for="fGeoAcc">精度（米，可选）</label><input class="input" id="fGeoAcc" type="number" step="any" min="1" max="100000" placeholder="默认 25"></div>
+            </div>
+            <div class="field full"><label for="fWebrtcPolicy">WebRTC 公网 IP 保护</label>
+              <select class="select" id="fWebrtcPolicy" aria-describedby="fWebrtcHint">
+                <option value="standard">标准（绑定代理时自动禁用非代理 UDP）</option>
+                <option value="proxy">按代理出口保护 WebRTC</option>
+                <option value="disabled">始终禁用非代理 UDP</option>
+              </select>
+              <span class="hint" id="fWebrtcHint">IPv4 候选可显示配置的出口地址。IPv6 出口只使用实际分配的 TURN 中继，网站需要提供可用的 TURN 服务。</span>
+            </div>
+          </div>
+        </details>
+        <details class="editor-section" id="profileHardware" data-engine="chromium" name="profile-sections">
+          <summary><strong>硬件与高级</strong><span class="editor-summary" id="fHardwareSummary"></span><svg class="i"><use href="#i-chev"/></svg></summary>
+          <div class="editor-fields">
+            <div class="field"><label for="fHardwareConcurrency">逻辑处理器数量</label><select class="select" id="fHardwareConcurrency"><option value="0">由 Chromium 分配</option></select></div>
+            <div class="field"><label for="fDeviceMemory">设备内存容量</label><select class="select" id="fDeviceMemory"><option value="0">由 Chromium 分配</option></select></div>
+            <div class="field full"><label for="fHardwareReporting">网页可读取的硬件信息</label>
+              <select class="select" id="fHardwareReporting" aria-describedby="fHardwareReportingHint"><option value="standard">Chromium 默认</option><option value="limited">限制读数上限</option></select>
+              <span class="hint" id="fHardwareReportingHint"></span>
+            </div>
+            <div class="field"><label for="fRendererLimit">渲染进程上限</label><select class="select" id="fRendererLimit" aria-describedby="fRendererHint"><option value="0">由 Chromium 分配</option></select><span class="hint" id="fRendererHint">限制用于渲染网页的进程数。站点隔离可能需要额外进程。</span></div>
+            <div class="field"><label for="fHeapLimit">JS 老生代堆上限</label><select class="select" id="fHeapLimit" aria-describedby="fHeapHint"><option value="0">由 Chromium 分配</option></select><span class="hint" id="fHeapHint">限制长期存活的 JavaScript 对象占用的堆空间。</span></div>
+            <p class="editor-note runtime-inspection"><a class="runtime-link" href="/runtime.html" target="_blank" rel="noopener">查看当前浏览器实测值</a><span>在目标窗口中打开，可读取该窗口的 UA、硬件并发数和设备内存。</span></p>
+          </div>
+        </details>
+        <details class="editor-section" id="profileNetwork" name="profile-sections">
+          <summary><strong>代理设置</strong><span class="editor-summary" id="fNetworkSummary"></span><svg class="i"><use href="#i-chev"/></svg></summary>
+          <div class="editor-fields">
+            <div class="field full"><label for="fProxy">窗口代理（选择代理池或直连模式）</label>
+              <div style="display:flex;gap:8px;align-items:center">
+                <select class="select" id="fProxy" aria-describedby="fProxyHint"><option value="">不使用代理</option></select>
+                <button class="btn small" type="button" id="fAlignProxy" title="按代理出口地区设置时区和网站首选语言">按代理对齐</button>
+              </div>
+              <span class="hint" id="fProxyHint"></span>
+              <span class="hint" id="fAlignProxyHint" hidden></span>
+              <div class="proxy-conflict-banner" id="fProxyConflictWarn" role="alert" hidden></div>
+            </div>
+
+            <div class="field full" id="fDirectIpCard">
+              <div class="direct-ip-card">
+                <div style="display:flex;align-items:center"><span class="direct-tag" id="fDirectIpFlag"><svg class="i" aria-hidden="true"><use href="#i-globe"/></svg></span><span id="fDirectIpText">系统网络（跟随当前出口国家与公网 IP）</span></div>
+                <button class="btn small" type="button" id="fCheckDirectIpBtn">检测本机 IP</button>
+              </div>
+            </div>
+
+            <div class="field full proxy-smart-box" id="fCustomProxyBox">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
+                <strong style="font-size:12.5px">粘贴购买的 IP / 自定义代理（保存窗口时自动入库并绑定）</strong>
+                <div style="display:flex;align-items:center;gap:6px">
+                  <label for="fProxyChannel" class="muted" style="font-size:12px">IP查询渠道</label>
+                  <select class="select" id="fProxyChannel" style="height:28px;font-size:12px;width:auto;padding-inline:8px 24px">
+                    <option value="ipinfo">IPinfo</option>
+                    <option value="decodo">Decodo (IPinfo)</option>
+                    <option value="ipapi">IP-API</option>
+                    <option value="ipify">ipify + 本地库</option>
+                  </select>
+                </div>
+              </div>
+              <div style="display:flex;gap:8px;align-items:flex-start">
+                <textarea class="input" id="fProxyPaste" aria-label="粘贴代理内容" style="flex:1;min-width:0" rows="2" dir="ltr" spellcheck="false" placeholder='直接粘贴购买的代理，例如：&#10;美国&#10;curl -U "user-region-us-ip-48.45.79.140:YourProxyPass" -x "isp.decodo.com:10001" "https://ip.decodo.com/json?provider=IPinfo"'></textarea>
+                <button class="btn small" type="button" id="fParseProxyBtn" style="white-space:nowrap;height:34px">解析填入</button>
+              </div>
+              <div style="display:grid;grid-template-columns:110px 1fr 100px;gap:8px">
+                <select class="select" id="fCustomProto" aria-label="自定义代理协议">
+                  <option value="http">HTTP</option>
+                  <option value="https">HTTPS</option>
+                  <option value="socks5">SOCKS5</option>
+                </select>
+                <input class="input" id="fCustomHost" aria-label="代理主机" dir="ltr" spellcheck="false" placeholder="代理主机（如 isp.decodo.com）">
+                <input class="input" id="fCustomPort" aria-label="代理端口" type="number" min="1" max="65535" placeholder="端口">
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
+                <input class="input" id="fCustomUser" aria-label="代理账号" dir="ltr" spellcheck="false" placeholder="代理账号（可选）">
+                <input class="input" id="fCustomPass" aria-label="代理密码" type="password" dir="ltr" spellcheck="false" placeholder="代理密码（可选）">
+                <input class="input" id="fCustomProxyName" aria-label="代理备注名称" placeholder="备注名称（如 美国）">
+              </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
+                <div style="display:flex;gap:8px;align-items:center">
+                  <button class="btn small" type="button" id="fTestCustomProxyBtn">检测代理连通</button>
+                  <button class="btn small" type="button" id="fClearCustomProxyBtn">清空自定义输入</button>
+                </div>
+                <span class="hint">填写主机与端口后，保存窗口将优先使用上方自定义代理。</span>
+              </div>
+              <div class="proxy-check-pill" id="fCustomProxyResult" hidden></div>
+            </div>
+          </div>
+        </details>
+        <details class="editor-section" id="profileStartup" name="profile-sections">
+          <summary><strong>启动与浏览</strong><span class="editor-summary" id="fStartupSummary"></span><svg class="i"><use href="#i-chev"/></svg></summary>
+          <div class="editor-fields">
+            <div class="field"><label for="fHeadless">启动方式</label>
+              <select class="select" id="fHeadless"><option value="0">显示窗口</option><option value="1">后台运行（无头）</option></select>
+            </div>
+            <div class="field"><label for="fStartupPage">启动页面</label>
+              <select class="select" id="fStartupPage" aria-describedby="fDashboardHint">
+                <option value="default">沿用默认设置</option>
+                <option value="restore">恢复上次打开的标签页</option>
+                <option value="custom">自定义网址（支持多标签页）</option>
+                <option value="dashboard">管理首页（全部环境）</option>
+                <option value="blank">空白页</option>
+              </select>
+              <span class="hint" id="fDashboardHint" hidden></span>
+            </div>
+            <div class="field full" id="fStartupUrlsWrap" hidden>
+              <label for="fStartupUrls">自定义启动网址（每行一个 http:// 或 https://，最多 10 个）</label>
+              <textarea class="input" id="fStartupUrls" rows="3" dir="ltr" spellcheck="false" placeholder="https://www.tiktok.com&#10;https://sellercentral.amazon.com"></textarea>
+            </div>
+            <label class="editor-switch"><span>禁止加载网页图片</span><input type="checkbox" id="fBlockImages" role="switch"></label>
+            <label class="editor-switch" data-engine="chromium"><span>静音播放</span><input type="checkbox" id="fMuteAudio" role="switch"></label>
+            <div class="field full hint" id="fNextLaunch" hidden>修改会在下次启动这个窗口时生效。</div>
+          </div>
+        </details>
+      </div>
+    </div>
+    <div class="foot">
+      <button type="button" class="btn" id="previewPreset" aria-controls="fPresetInfo"><svg class="i" aria-hidden="true"><use href="#i-shuffle"/></svg><span>一键随机生成指纹配置</span></button>
+      <button class="btn" data-close="profileMask">取消</button>
+      <button class="btn primary" id="confirmProfile">创建窗口</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 批量创建 -->
+<dialog class="mask" id="batchMask" aria-labelledby="batchTitle">
+  <div class="modal" style="width:520px">
+    <div class="head"><span id="batchTitle">批量创建窗口</span><button class="x" data-close="batchMask" aria-label="关闭"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="body">
+      <div class="field"><label for="bCount">数量</label><input class="input" id="bCount" type="number" min="1" max="200" value="5"></div>
+      <div class="field"><label for="bStart">起始序号</label><input class="input" id="bStart" type="number" min="1" value="1"></div>
+      <div class="field full"><label for="bPrefix">名称前缀</label><input class="input" id="bPrefix" placeholder="环境">
+        <div class="hint" id="batchPreview" style="margin-top:4px"></div>
+      </div>
+      <div class="field"><label for="bEngine">浏览器内核</label>
+        <select class="select" id="bEngine"><option value="chromium">Moltskin Chromium</option></select>
+        <div class="hint" id="bEngineHint" hidden></div>
+      </div>
+      <label class="editor-switch" data-engine="chromium"><span>每个新窗口独立生成自洽真实指纹画像</span><input type="checkbox" id="bAutoChromiumPreset" role="switch"></label>
+      <div class="field" data-engine="chromium" hidden><label for="bBrowserLanguage">网站首选语言</label><select class="select" id="bBrowserLanguage"><option value="">浏览器默认</option></select></div>
+      <div class="field" data-engine="chromium" hidden><label for="bChromiumVersion">启动内核版本</label><select class="select" id="bChromiumVersion" aria-describedby="bChromiumVersionHint"><option value="">跟随本机默认</option></select><span class="hint" id="bChromiumVersionHint"></span></div>
+      <fieldset class="platform-preview" id="bPlatformPreview" data-engine="chromium" hidden><legend>本地兼容性预览</legend></fieldset>
+      <div class="field full ua-field" data-engine="chromium" hidden>
+        <div class="ua-label"><label for="bUserAgent">User-Agent</label><button type="button" id="bResetUserAgent" disabled>恢复默认</button></div>
+        <textarea class="input" id="bUserAgent" rows="2" dir="ltr" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="留空使用所选内核的默认 User-Agent" aria-describedby="bUserAgentHint bUserAgentError"></textarea>
+        <span class="hint" id="bUserAgentHint"></span>
+        <span class="hint field-error" id="bUserAgentError" aria-live="polite" hidden></span>
+      </div>
+      <div class="field" data-engine="chromium" hidden><label for="bBrowserTimezone">时区</label><select class="select" id="bBrowserTimezone"><option value="">跟随系统</option></select></div>
+      <div class="field" data-engine="chromium" hidden><label for="bBrowserWindowSize">启动窗口大小</label><select class="select" id="bBrowserWindowSize"><option value="">浏览器默认</option></select></div>
+      <div class="field" data-engine="chromium" hidden><label for="bChromiumScreen">屏幕分辨率与像素比</label><select class="select" id="bChromiumScreen"><option value="">跟随系统</option></select></div>
+      <div class="field" data-engine="chromium" hidden><label for="bChromiumPlatform">运行平台与架构</label><select class="select" id="bChromiumPlatform"><option value="">跟随系统</option></select></div>
+      <div class="field" data-engine="chromium" hidden><label for="bChromiumWebgl">WebGL 显卡型号</label><select class="select" id="bChromiumWebgl"><option value="">跟随系统</option></select></div>
+      <div class="field" data-engine="chromium" hidden><label for="bHardwareConcurrency">逻辑处理器数量</label><select class="select" id="bHardwareConcurrency"><option value="0">由 Chromium 分配</option></select></div>
+      <div class="field" data-engine="chromium" hidden><label for="bDeviceMemory">设备内存容量</label><select class="select" id="bDeviceMemory"><option value="0">由 Chromium 分配</option></select></div>
+      <div class="field full" data-engine="chromium" hidden><label for="bHardwareReporting">网页可读取的硬件信息</label>
+        <select class="select" id="bHardwareReporting" aria-describedby="bHardwareReportingHint"><option value="standard">Chromium 默认</option><option value="limited">限制读数上限</option></select>
+        <span class="hint" id="bHardwareReportingHint"></span>
+      </div>
+      <div class="field" data-engine="chromium" hidden><label for="bRendererLimit">渲染进程上限</label><select class="select" id="bRendererLimit"><option value="0">由 Chromium 分配</option></select></div>
+      <div class="field" data-engine="chromium" hidden><label for="bHeapLimit">JS 老生代堆上限</label><select class="select" id="bHeapLimit"><option value="0">由 Chromium 分配</option></select></div>
+      <label class="editor-switch" data-engine="chromium" hidden><span>静音播放</span><input type="checkbox" id="bMuteAudio" role="switch"></label>
+      <div class="field" data-engine="chromium" hidden><label for="bLocalFonts">本机字体访问</label>
+        <select class="select" id="bLocalFonts"><option value="standard">标准（由站点请求授权）</option><option value="restricted">受限（禁止枚举）</option></select>
+      </div>
+      <div class="field" data-engine="chromium" hidden><label for="bCanvasReadback">Canvas 像素读取</label>
+        <select class="select" id="bCanvasReadback" aria-describedby="bCanvasHint"><option value="standard">标准</option><option value="blocked">限制读取</option></select>
+        <span class="hint" id="bCanvasHint"></span>
+      </div>
+      <div class="field" data-engine="chromium" hidden><label for="bWebglDebugInfo">WebGL 显卡信息</label>
+        <select class="select" id="bWebglDebugInfo" aria-describedby="bWebglHint"><option value="standard">标准</option><option value="blocked">限制读取</option></select>
+        <span class="hint" id="bWebglHint"></span>
+      </div>
+      <label class="editor-switch" data-engine="chromium" hidden><span>Canvas 与 WebGL 像素噪声</span><input type="checkbox" id="bCanvasNoise" role="switch" aria-describedby="bCanvasNoiseHint"></label>
+      <div class="field full hint" id="bCanvasNoiseHint" data-engine="chromium" hidden></div>
+      <label class="editor-switch" data-engine="chromium" hidden><span>AudioContext 指纹噪声</span><input type="checkbox" id="bAudioNoise" role="switch" aria-describedby="bAudioNoiseHint"></label>
+      <div class="field full hint" id="bAudioNoiseHint" data-engine="chromium" hidden></div>
+      <div class="field" data-engine="chromium" hidden><label for="bMediaCapture">摄像头和麦克风</label>
+        <select class="select" id="bMediaCapture" aria-describedby="bMediaHint"><option value="standard">由网站请求授权</option><option value="blocked">始终阻止</option></select>
+        <span class="hint" id="bMediaHint"></span>
+      </div>
+      <div class="field" data-engine="chromium" hidden><label for="bGeolocation">地理位置</label>
+        <select class="select" id="bGeolocation" aria-describedby="bLocationHint">
+          <option value="standard">由网站请求授权</option>
+          <option value="auto">跟随代理 IP 自动拟真</option>
+          <option value="custom">自定义经纬度坐标</option>
+          <option value="blocked">始终阻止</option>
+        </select>
+        <span class="hint" id="bLocationHint"></span>
+      </div>
+      <div class="field full" id="bGeoCustomFields" data-engine="chromium" hidden style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+        <div class="field"><label for="bGeoLat">纬度</label><input class="input" id="bGeoLat" type="number" step="any" min="-90" max="90" placeholder="34.0522"></div>
+        <div class="field"><label for="bGeoLon">经度</label><input class="input" id="bGeoLon" type="number" step="any" min="-180" max="180" placeholder="-118.2437"></div>
+        <div class="field"><label for="bGeoAcc">精度(米)</label><input class="input" id="bGeoAcc" type="number" step="any" min="1" max="100000" placeholder="25"></div>
+      </div>
+      <div class="field full" data-engine="chromium"><label for="bWebrtcPolicy">WebRTC 公网 IP 保护</label>
+        <select class="select" id="bWebrtcPolicy" aria-describedby="bWebrtcHint">
+          <option value="standard">标准（绑定代理时自动禁用非代理 UDP）</option>
+          <option value="proxy">按代理出口保护 WebRTC</option>
+          <option value="disabled">始终禁用非代理 UDP</option>
+        </select>
+        <span class="hint" id="bWebrtcHint">IPv6 出口需要网站提供可用的 TURN 中继。</span>
+      </div>
+      <div class="field"><label for="bHeadless">启动方式</label>
+        <select class="select" id="bHeadless"><option value="0">有头（显示窗口）</option><option value="1">无头（后台）</option></select>
+      </div>
+      <div class="field full"><label id="bModuleLabel">所属模块（支持多选） <span class="required-mark" aria-hidden="true">*</span></label>
+        <div class="module-check-grid" id="bModule" role="group" aria-labelledby="bModuleLabel"></div>
+      </div>
+      <div class="field"><label for="bProxy">窗口代理</label><select class="select" id="bProxy" aria-describedby="bProxyHint"><option value="">不使用代理</option></select><span class="hint" id="bProxyHint"></span></div>
+      <div class="field"><label for="bStartupPage">启动页面</label>
+        <select class="select" id="bStartupPage" aria-describedby="bDashboardHint">
+          <option value="default">沿用默认设置</option>
+          <option value="restore">恢复上次打开的标签页</option>
+          <option value="custom">自定义网址（支持多标签页）</option>
+          <option value="dashboard">管理首页（全部环境）</option>
+          <option value="blank">空白页</option>
+        </select>
+        <span class="hint" id="bDashboardHint" hidden></span>
+      </div>
+      <div class="field full" id="bStartupUrlsWrap" hidden>
+        <label for="bStartupUrls">自定义启动网址（每行一个）</label>
+        <textarea class="input" id="bStartupUrls" rows="2" dir="ltr" spellcheck="false" placeholder="https://example.com"></textarea>
+      </div>
+      <div class="field"><label for="bBlockImages">网页图片</label>
+        <select class="select" id="bBlockImages"><option value="0">正常加载</option><option value="1">禁止加载图片</option></select>
+      </div>
+    </div>
+    <div class="foot">
+      <button class="btn" data-close="batchMask">取消</button>
+      <button class="btn primary" id="confirmBatch">开始创建</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 批量导入代理 -->
+<dialog class="mask" id="bulkProxyMask" aria-labelledby="bulkProxyTitle">
+  <div class="modal proxy-import">
+    <div class="head">
+      <span class="import-symbol" aria-hidden="true"><svg class="i"><use href="#i-import"/></svg></span>
+      <h2 id="bulkProxyTitle">批量导入代理</h2>
+      <button class="x" data-close="bulkProxyMask" aria-label="关闭"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="body">
+      <div class="import-source">
+        <label class="import-label" for="bulkProxyText">代理列表</label>
+        <div class="source-tools">
+          <button type="button" class="btn" id="bulkProxyChoose"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>选择文件</button>
+          <input type="file" id="bulkProxyFile" accept=".txt,.csv,text/plain,text/csv" aria-label="选择代理文件" hidden>
+          <span>TXT / CSV · UTF-8 · 最大 2 MiB</span>
+        </div>
+        <textarea class="input" id="bulkProxyText" rows="6" spellcheck="false" autocapitalize="off" autocomplete="off"
+          aria-describedby="bulkProxyFormat" placeholder="192.0.2.1:8080&#10;socks5://proxy.example:1080"></textarea>
+        <p class="import-hint" id="bulkProxyFormat">每行粘贴一条，默认 HTTP。选中的文件会追加到列表。</p>
+        <details class="import-formats">
+          <summary>支持的格式</summary>
+          <code>主机:端口:用户名:密码</code>
+          <code>https://用户名:密码@主机:端口</code>
+          <code>socks5://主机:端口</code>
+          <code>protocol,host,port,username,password</code>
+        </details>
+      </div>
+      <section class="import-inspection" aria-labelledby="proxyPreviewHeading">
+        <h3 class="import-label" id="proxyPreviewHeading">导入预览</h3>
+        <div id="bulkProxyPreview" hidden>
+          <div id="bulkProxyCounts" class="preview-totals" role="status"></div>
+          <div class="preview-list" role="list" aria-label="逐行识别结果" id="bulkProxyRows"></div>
+          <button class="btn preview-more" type="button" id="bulkProxyMore" hidden>显示更多</button>
+        </div>
+        <div class="preview-empty"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>添加代理后可预览逐行检查结果</div>
+      </section>
+    </div>
+    <div class="foot">
+      <div class="import-note">
+        <p id="bulkProxyResult" class="import-feedback" role="status"></p>
+        <p>每批最多 500 条</p>
+      </div>
+      <button class="btn" data-close="bulkProxyMask">取消</button>
+      <button class="btn primary" id="confirmBulkProxy" disabled>导入</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 导入 Cookie -->
+<dialog class="mask" id="cookieMask" aria-labelledby="cookieTitle">
+  <div class="modal" style="width:600px">
+    <div class="head"><span id="cookieTitle">导入 Cookie</span><button class="x" data-close="cookieMask" aria-label="关闭"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="body single">
+      <div id="cookieTarget" class="muted" style="margin-bottom:12px"></div>
+      <div class="field">
+        <label for="cookieFile">选择此环境的 Cookie 文件</label>
+        <input type="file" id="cookieFile" accept=".json,.txt,text/plain,application/json" aria-describedby="cookieFileHint">
+        <div class="hint" id="cookieFileHint">支持 Hubstudio 单环境导出的 TXT / JSON、Playwright 和 Netscape 文件。</div>
+      </div>
+      <div class="field" style="margin-top:10px">
+        <label for="cookieText">或粘贴 Cookie 内容</label>
+        <textarea class="input" id="cookieText" rows="5" spellcheck="false" placeholder="粘贴单个环境的完整导出内容"></textarea>
+      </div>
+      <div class="field" style="margin-top:10px">
+        <label for="cookieMode">写入方式</label>
+        <select class="select" id="cookieMode">
+          <option value="merge">合并（同名 Cookie 覆盖，其余保留）</option>
+          <option value="replace">替换（校验通过后覆盖此环境）</option>
+        </select>
+      </div>
+    </div>
+    <div class="foot">
+      <button class="btn" data-close="cookieMask">取消</button>
+      <button class="btn primary" id="cookieImportOk">导入</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 扩展批量分配窗口 -->
+<dialog class="mask" id="extAssignMask" aria-labelledby="extAssignTitle">
+  <div class="modal" style="width:540px">
+    <div class="head"><span id="extAssignTitle">分配挂载窗口</span><button class="x" data-close="extAssignMask" aria-label="关闭"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="body single">
+      <div class="muted" id="extAssignSub" style="font-size:12px;margin-bottom:10px">勾选需要自动挂载该扩展的浏览器窗口（不会覆盖窗口已有的其他扩展）</div>
+      <div class="ext-assign-bar" id="extAssignGroupBar"></div>
+      <div class="ext-assign-list" id="extAssignList"></div>
+    </div>
+    <div class="foot">
+      <span class="muted" id="extAssignCount" style="margin-right:auto;font-size:12px">已选 0 个窗口</span>
+      <button class="btn" data-close="extAssignMask">取消</button>
+      <button class="btn primary" id="saveExtAssignBtn">保存分配</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 环境之间同步 -->
+<dialog class="mask" id="stateSyncMask" aria-labelledby="stateSyncTitle">
+  <div class="modal" style="width:min(560px, 96vw)">
+    <div class="head"><span id="stateSyncTitle">同步到其他环境</span><button class="x" data-close="stateSyncMask" aria-label="关闭"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="body single">
+      <div class="field">
+        <label>同步内容</label>
+        <div class="state-sync-parts" id="stateSyncParts">
+          <label><input type="checkbox" value="extensions" checked> 扩展</label>
+          <label><input type="checkbox" value="bookmarks" checked> 书签</label>
+          <label><input type="checkbox" value="startup"> 启动页与启动网址</label>
+          <label><input type="checkbox" value="storage"> 本地存储与扩展数据</label>
+          <label><input type="checkbox" value="cookies"> Cookie（登录态）</label>
+        </div>
+        <p class="state-sync-warn" id="stateSyncWarn" hidden>Cookie 和本地存储会让多个环境登录同一个账号，平台可能据此把这些环境关联起来。</p>
+      </div>
+      <div class="field" style="margin-top:12px">
+        <label>目标环境（所选内容会被覆盖，不可撤销）</label>
+        <div class="ext-assign-bar" id="stateSyncGroupBar"></div>
+        <div class="ext-assign-list" id="stateSyncList"></div>
+      </div>
+    </div>
+    <div class="foot">
+      <span class="muted" id="stateSyncCount" style="margin-right:auto;font-size:12px">已选 0 个环境</span>
+      <button class="btn" data-close="stateSyncMask">取消</button>
+      <button class="btn danger" id="stateSyncOk">覆盖同步</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 新建 / 编辑定制化定时任务 -->
+<dialog class="mask" id="scheduleMask" aria-labelledby="scheduleModalTitle">
+  <div class="modal" style="width:min(650px, 96vw);max-height:90vh;display:flex;flex-direction:column">
+    <div class="head"><span id="scheduleModalTitle">新建定制化定时任务</span><button class="x" data-close="scheduleMask" aria-label="关闭"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="body" style="overflow-y:auto;max-height:74vh">
+      <div class="field">
+        <label for="scName">任务名称</label>
+        <input class="input" id="scName" placeholder="例如：每日早间 AI 巡检未读私信">
+      </div>
+      <div class="field">
+        <label for="scAction">任务动作类型</label>
+        <select class="select" id="scAction">
+          <option value="ai_agent">AI 智能体自然语言指令</option>
+          <option value="custom_flow">自定义多步网页动作流</option>
+          <option value="social_warmup">推进社媒阶梯养号模版</option>
+          <option value="warmup">静默 Cookie 站点轨迹预热</option>
+          <option value="launch">批量打开浏览器窗口</option>
+          <option value="hibernate">智能休眠释放内存（保留标签）</option>
+          <option value="stop">批量关闭浏览器窗口</option>
+          <option value="proxy_check">代理池连通性与 IP 巡检</option>
+        </select>
+      </div>
+
+      <!-- AI 智能体指令配置 -->
+      <div class="field full" id="scAgentWrap" style="display:none">
+        <label for="scAgentPrompt">AI 智能体执行指令（支持任意自然语言网页任务）</label>
+        <textarea class="input" id="scAgentPrompt" rows="3" placeholder="例如：打开主页检查是否有新的未读私信或系统通知，提取前 5 条动态标题并汇总结果"></textarea>
+      </div>
+
+      <!-- 自定义多步网页动作流配置 -->
+      <div class="field full" id="scFlowWrap" style="display:none">
+        <label for="scCustomUrls">依次访问的目标网址（每行一个 https://）</label>
+        <textarea class="input" id="scCustomUrls" rows="3" dir="ltr" spellcheck="false" placeholder="https://x.com/notifications&#10;https://www.reddit.com/"></textarea>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px">
+          <div class="field"><label for="scDwellSec">每页停留(秒)</label><input class="input" id="scDwellSec" type="number" min="1" max="30" step="0.5" value="3"></div>
+          <div class="field"><label for="scScrollRounds">拟人滑动轮数</label><input class="input" id="scScrollRounds" type="number" min="0" max="15" value="2"></div>
+          <div class="field"><label for="scClickSel">自动点击选择器(选填)</label><input class="input" id="scClickSel" dir="ltr" spellcheck="false" placeholder="如 button.checkin"></div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:8px;margin-top:8px">
+          <div class="field"><label for="scFillSel">输入框选择器(选填)</label><input class="input" id="scFillSel" dir="ltr" spellcheck="false" placeholder="如 input[name=q]"></div>
+          <div class="field"><label for="scFillText">自动拟人输入内容(选填)</label><input class="input" id="scFillText" placeholder="需要填入的搜索词或表单文本"></div>
+        </div>
+      </div>
+
+      <!-- 社媒阶梯养号模版选择 -->
+      <div class="field full" id="scSocialWarmupWrap" style="display:none">
+        <label for="scSocialWarmupTpl">绑定养号模版（若窗口已有进行中的养号计划将直接按原计划推进）</label>
+        <select class="select" id="scSocialWarmupTpl"></select>
+      </div>
+
+      <!-- Cookie Robot 轨迹选择 -->
+      <div class="field full" id="scWarmupWrap" style="display:none">
+        <label for="scWarmupPreset">Cookie 预热站点轨迹</label>
+        <select class="select" id="scWarmupPreset">
+          <option value="social_global">全球社媒活跃轨迹（Wikipedia / BBC / Reddit / YouTube）</option>
+          <option value="ecommerce_us">北美跨境电商轨迹（NYTimes / Amazon / eBay / BestBuy）</option>
+          <option value="tech_creator">科技与开发者社区轨迹（HN / GitHub / StackOverflow）</option>
+        </select>
+      </div>
+
+      <!-- 触发周期 -->
+      <div class="field">
+        <label for="scMode">触发方式</label>
+        <select class="select" id="scMode">
+          <option value="daily">每天定时（支持随机抖动）</option>
+          <option value="multi_time">每天多时段触发</option>
+          <option value="interval">固定分钟循环间隔</option>
+          <option value="once">指定时间单次执行</option>
+        </select>
+      </div>
+      <div class="field" id="scTimeWrap">
+        <label for="scTime">触发时间（含随机防风控抖动）</label>
+        <div style="display:grid;grid-template-columns:1fr 120px;gap:6px">
+          <input class="input" id="scTime" type="time" value="09:00">
+          <input class="input" id="scJitter" type="number" min="0" max="60" value="0" title="随机延后 0–N 分钟触发，防止整点机械规律风控" placeholder="±抖动分">
+        </div>
+      </div>
+      <div class="field" id="scMultiTimeWrap" style="display:none">
+        <label for="scMultiTimes">每日多个时间点（逗号分隔 HH:MM）</label>
+        <input class="input" id="scMultiTimes" dir="ltr" spellcheck="false" placeholder="09:00, 14:30, 21:00" value="09:00, 15:00, 21:00">
+      </div>
+      <div class="field" id="scIntervalWrap" style="display:none">
+        <label for="scInterval">循环间隔（分钟）</label>
+        <input class="input" id="scInterval" type="number" min="1" max="1440" value="60">
+      </div>
+      <div class="field" id="scOnceWrap" style="display:none">
+        <label for="scOnceAt">单次执行日期时间</label>
+        <input class="input" id="scOnceAt" type="datetime-local">
+      </div>
+
+      <div class="field full" id="scWeekWrap">
+        <label>生效星期</label>
+        <div class="weekdays" id="scWeekdays">
+          <label><input type="checkbox" value="1" checked>一</label>
+          <label><input type="checkbox" value="2" checked>二</label>
+          <label><input type="checkbox" value="3" checked>三</label>
+          <label><input type="checkbox" value="4" checked>四</label>
+          <label><input type="checkbox" value="5" checked>五</label>
+          <label><input type="checkbox" value="6" checked>六</label>
+          <label><input type="checkbox" value="7" checked>日</label>
+        </div>
+      </div>
+
+      <!-- 目标范围 -->
+      <div class="field">
+        <label for="scTarget">作用范围</label>
+        <select class="select" id="scTarget">
+          <option value="all">全部浏览器窗口</option>
+          <option value="group">按分组选择（可多选）</option>
+          <option value="ids">指定具体窗口（可多选）</option>
+        </select>
+      </div>
+      <div class="field" id="scStaggerWrap">
+        <label for="scStaggerSec">多窗口错峰间隔（秒）</label>
+        <input class="input" id="scStaggerSec" type="number" min="0" max="120" value="3">
+      </div>
+      <div class="field full" id="scTargetWrap" style="display:none">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:5px">
+          <label id="scTargetLabel" style="margin:0">勾选目标</label>
+          <span style="display:inline-flex;gap:6px">
+            <button type="button" class="btn small ghost" id="scTargetAllBtn">全选</button>
+            <button type="button" class="btn small ghost" id="scTargetClearBtn">清空</button>
+          </span>
+        </div>
+        <div class="pool-check-grid" id="scTargetChecks" style="max-height:136px;overflow-y:auto"></div>
+      </div>
+
+      <!-- 权限授权面板 -->
+      <div class="field full" id="scPermSection">
+        <label>任务执行权限授权（细粒度控制无人值守操作边界）</label>
+        <div class="sch-perm-box">
+          <label class="sch-perm-item">
+            <input type="checkbox" id="scPermLifecycle" checked>
+            <div><strong>窗口自动唤醒与回收</strong><span>窗口未开时允许后台唤醒，跑完按策略休眠/关闭</span></div>
+          </label>
+          <label class="sch-perm-item">
+            <input type="checkbox" id="scPermRead" checked>
+            <div><strong>网页访问与内容读取</strong><span>允许打开网址、拟人滚动与提取页面快照</span></div>
+          </label>
+          <label class="sch-perm-item">
+            <input type="checkbox" id="scPermInteract">
+            <div><strong>页面点击与拟人输入</strong><span>允许点击按钮、填写表单与填入托管账密</span></div>
+          </label>
+          <label class="sch-perm-item solo">
+            <input type="checkbox" id="scPermPublish">
+            <div><strong>Solo 高敏发布 / 提交全权</strong><span>允许直接发布帖子或提交表单，不暂停等人工审批</span></div>
+          </label>
+        </div>
+      </div>
+
+      <div class="field" id="scPostActionWrap">
+        <label for="scPostAction">任务完成后窗口处理</label>
+        <select class="select" id="scPostAction">
+          <option value="hibernate">自动休眠省内存（保留标签页）</option>
+          <option value="stop">关闭浏览器窗口</option>
+          <option value="keep">保持窗口继续运行</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="scWebhookUrl">结果通知 Webhook（选填）</label>
+        <input class="input" id="scWebhookUrl" dir="ltr" spellcheck="false" placeholder="https:// 飞书/钉钉/Slack/n8n 回调地址">
+      </div>
+    </div>
+    <div class="foot">
+      <button class="btn" type="button" data-close="scheduleMask">取消</button>
+      <button class="btn primary" type="button" id="saveSchedule">保存定时任务</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 环境回收站 -->
+<dialog class="modal trash-dialog" id="trashDialog" aria-labelledby="trashTitle">
+  <div class="head"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg><span id="trashTitle">环境回收站</span>
+    <button class="x" id="trashClose" aria-label="关闭回收站"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="trash-tools">
+    <label class="window-search"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
+      <input class="input" id="trashSearch" type="search" placeholder="搜索环境名称" aria-label="搜索回收站环境" autofocus></label>
+    <button class="btn" id="trashRefresh"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg>刷新</button>
+  </div>
+  <div class="body single">
+    <div class="trash-notice muted" id="trashNotice" role="status"></div>
+    <ul class="trash-items" id="trashItems" aria-label="回收站环境"></ul>
+  </div>
+</dialog>
+<dialog class="modal trash-dialog trash-confirm" id="trashConfirm" aria-labelledby="trashConfirmTitle" aria-describedby="trashConfirmText">
+  <div class="head" id="trashConfirmTitle">永久删除环境</div>
+  <div class="body single" id="trashConfirmText"></div>
+  <form method="dialog" class="foot">
+    <button class="btn" value="cancel" autofocus>取消</button>
+    <button class="btn danger" value="purge">永久删除</button>
+  </form>
+</dialog>
+
+<!-- 环境配置导入结果 -->
+<dialog class="mask" id="importReportMask" aria-labelledby="importReportTitle">
+  <div class="modal">
+    <div class="head"><span id="importReportTitle">环境配置导入结果</span></div>
+    <div class="body single">
+      <p id="importReportSummary"></p>
+      <section class="section" id="importSkipped"><h3>已跳过</h3><ul></ul></section>
+      <section class="section" id="importRenamed"><h3>已重命名</h3><ul></ul></section>
+    </div>
+    <div class="foot"><button class="btn primary" data-close="importReportMask">完成</button></div>
+  </div>
+</dialog>
+
+<dialog class="mask" id="launchMask" aria-labelledby="launchTitle" aria-describedby="launchName launchStatus">
+  <div class="modal launch-dialog">
+    <div class="head"><span id="launchTitle">正在启动浏览器</span></div>
+    <div class="body single">
+      <div class="launch-name" id="launchName"></div>
+      <div class="launch-meter" id="launchMeter" role="progressbar" aria-label="启动进度"></div>
+      <div class="hint" id="launchStatus" role="status"></div>
+    </div>
+    <div class="foot"><button class="btn" id="launchDismiss" data-close="launchMask" data-initial-focus>后台继续</button></div>
+  </div>
+</dialog>
+
+<!-- 任务进度 -->
+<dialog class="mask" id="jobMask" aria-labelledby="jobTitle">
+  <div class="modal" style="width:520px">
+    <div class="head"><span id="jobTitle">批量操作</span><button class="x" data-close="jobMask" aria-label="关闭"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="body single">
+      <div class="job-bar"><span id="jobBarFill"></span></div>
+      <div class="hint" id="jobSummary" style="margin:10px 0 6px">准备中…</div>
+      <div class="job-list" id="jobList"></div>
+    </div>
+    <div class="foot">
+      <button class="btn" id="jobClose" data-close="jobMask">关闭</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 环境详情 -->
+<dialog class="mask" id="detailMask" aria-labelledby="detailName">
+  <div class="modal wide">
+    <div class="head">环境详情<button class="x" data-close="detailMask" aria-label="关闭环境详情"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="body single">
+      <div class="detail-head">
+        <div>
+          <h2 class="detail-name" id="detailName" tabindex="-1" data-initial-focus>—</h2>
+          <div class="detail-sub" id="detailSub">—</div>
+        </div>
+        <span id="detailStatus"></span>
+      </div>
+      <section class="section">
+        <h3 id="measurementHeading" tabindex="-1">浏览器实测<button class="btn small" id="recheckBtn">刷新结果</button></h3>
+        <div id="consistency" class="check-list" aria-live="polite"></div>
+      </section>
+      <section class="section">
+        <details id="presetDetails">
+          <summary id="detailConfigHeading">指纹设置</summary>
+          <div class="kv-grid" id="fingerprintPreview"></div>
+          <div class="fingerprint-actions" id="detailFingerprintActions">
+            <button class="btn small" id="editFingerprint" type="button" aria-haspopup="dialog"><svg class="i"><use href="#i-finger"/></svg><span>编辑指纹设置</span></button>
+            <span class="hint" id="detailFingerprintHint"></span>
+          </div>
+        </details>
+      </section>
+      <section class="section">
+        <h3>扩展<button class="btn small" id="reloadExtBtn">刷新</button></h3>
+        <div id="detailExtensions" class="ext-picker"><span class="muted">加载中…</span></div>
+      </section>
+
+      <section class="section">
+        <h3>环境同步<button class="btn small" id="stateSizeRefresh">刷新</button></h3>
+        <p class="hint">把当前环境的扩展、书签、启动网址或登录态覆盖到其他环境。同步书签或登录态时，两个环境都要先关闭。</p>
+        <div class="field-row">
+          <button class="btn small" id="syncStateBtn">同步到其他环境</button>
+        </div>
+        <div class="hint" id="stateSize" style="margin-top:6px">统计中…</div>
+      </section>
+
+      <section class="section">
+        <h3>Cookie<button class="btn small" id="cookieRefresh">刷新</button></h3>
+        <div id="cookieSummary" class="hint">加载中…</div>
+        <div class="field-row" style="flex-wrap:wrap">
+          <button class="btn small" id="cookieImportBtn">导入</button>
+          <button class="btn small" id="cookieExportJson">导出 JSON</button>
+          <button class="btn small" id="cookieExportNetscape">导出 cookies.txt</button>
+          <button class="btn small" id="cookieCopyBtn">从其他环境复制</button>
+          <button class="btn small danger" id="cookieClearBtn">清空</button>
+        </div>
+      </section>
+
+      <section class="section">
+        <h3>指纹自检</h3>
+        <p class="hint">在 Moltskin Chromium 无头模式中打开 CreepJS 并截图，运行前需要先关闭环境。</p>
+        <button class="btn primary small" id="selfTestBtn">运行自检</button>
+        <div id="selfTestResult" class="selftest-result"></div>
+      </section>
+    </div>
+  </div>
+</dialog>
+
+<!-- 快捷修改窗口代理弹窗（对标比特浏览器行内修改代理） -->
+<dialog class="mask" id="quickProxyMask" aria-labelledby="quickProxyTitle">
+  <div class="modal" style="width:560px">
+    <div class="head"><span id="quickProxyTitle">修改代理</span><button class="x" data-close="quickProxyMask" aria-label="关闭"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="body single" style="display:grid;grid-template-columns:1fr;gap:12px">
+      <div class="field">
+        <label>代理方式</label>
+        <div class="proxy-mode-tabs" role="radiogroup" aria-label="代理方式">
+          <label><input type="radio" name="qpSource" value="custom" id="qpSourceCustom" checked>自定义代理</label>
+          <label><input type="radio" name="qpSource" value="pool" id="qpSourcePool">代理IP管理（从代理库选择）</label>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px" id="qpTypeRow">
+        <div class="field" id="qpTypeField">
+          <label for="qpType">代理类型</label>
+          <select class="select" id="qpType">
+            <option value="direct">直连模式（不设置代理 / 跟随本机 IP）</option>
+            <option value="http">HTTP 代理</option>
+            <option value="https">HTTPS 代理</option>
+            <option value="socks5">SOCKS5 代理</option>
+          </select>
+        </div>
+        <div class="field" id="qpPoolField" hidden>
+          <label for="qpPoolSelect">已保存代理</label>
+          <select class="select" id="qpPoolSelect"><option value="">不使用代理（直连模式）</option></select>
+        </div>
+        <div class="field">
+          <label for="qpChannel">IP查询渠道</label>
+          <select class="select" id="qpChannel">
+            <option value="ipinfo">IPinfo（推荐）</option>
+            <option value="decodo">Decodo / Smartproxy (IPinfo)</option>
+            <option value="ipapi">IP-API</option>
+            <option value="ipify">ipify + 本地离线库</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="qpDirectCard" class="direct-ip-card">
+        <div style="display:flex;align-items:center"><span class="direct-tag" id="qpDirectFlag"><svg class="i" aria-hidden="true"><use href="#i-globe"/></svg></span><span id="qpDirectInfo">系统网络：跟随当前出口国家与公网 IP</span></div>
+        <button class="btn small" type="button" id="qpRefreshDirectBtn">刷新本机 IP</button>
+      </div>
+
+      <div id="qpSmartWrap" class="proxy-smart-box">
+        <div class="field">
+          <label for="qpPasteText">智能粘贴识别（粘贴购买的代理自动切换并填充，支持 curl 命令）</label>
+          <div style="display:flex;gap:8px;align-items:flex-start">
+            <textarea class="input" id="qpPasteText" style="flex:1;min-width:0" rows="3" dir="ltr" spellcheck="false" placeholder='粘贴购买的 IP 内容，例如：&#10;美国&#10;curl -U "user-region-us-ip-48.45.79.140:YourProxyPass" -x "isp.decodo.com:10001" "https://ip.decodo.com/json?provider=IPinfo"'></textarea>
+            <button class="btn small" type="button" id="qpParseBtn" style="white-space:nowrap;height:34px">识别填入</button>
+          </div>
+        </div>
+
+        <div id="qpCustomInputs" style="display:grid;gap:10px" hidden>
+          <div style="display:grid;grid-template-columns:1fr 120px;gap:10px">
+            <div class="field"><label for="qpHost">代理主机 *</label><input class="input" id="qpHost" dir="ltr" spellcheck="false" placeholder="如 isp.decodo.com"></div>
+            <div class="field"><label for="qpPort">端口 *</label><input class="input" id="qpPort" type="number" min="1" max="65535" placeholder="10001"></div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+            <div class="field"><label for="qpUser">代理账号</label><input class="input" id="qpUser" dir="ltr" spellcheck="false" placeholder="可选"></div>
+            <div class="field"><label for="qpPass">代理密码</label><input class="input" id="qpPass" type="password" dir="ltr" spellcheck="false" placeholder="可选"></div>
+          </div>
+          <div class="field"><label for="qpName">备注名称（地区标签）</label><input class="input" id="qpName" placeholder="如 美国 · 48.45.79.140"></div>
+        </div>
+      </div>
+
+      <div class="proxy-check-pill" id="qpCheckStatus" hidden></div>
+    </div>
+    <div class="foot">
+      <button class="btn" type="button" id="qpTestBtn" style="margin-right:auto"><svg class="i" aria-hidden="true"><use href="#i-bolt"/></svg><span>检测代理</span></button>
+      <button class="btn" data-close="quickProxyMask">取消</button>
+      <button class="btn primary" id="qpConfirmBtn">确定</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 文本输入弹窗 -->
+<dialog class="mask" id="promptMask" aria-labelledby="promptTitle">
+  <div class="modal" style="width:420px">
+    <div class="head"><span id="promptTitle">输入</span><button class="x" data-close="promptMask" aria-label="关闭"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="body single">
+      <div class="field"><label id="promptLabel" for="promptInput">内容</label><input class="input" id="promptInput" aria-describedby="promptHint"></div>
+      <div class="field" id="promptHintWrap" style="margin-top:8px"><div class="hint" id="promptHint"></div></div>
+    </div>
+    <div class="foot">
+      <button class="btn" data-close="promptMask">取消</button>
+      <button class="btn primary" id="promptOk">确定</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 选择弹窗 -->
+<dialog class="mask" id="chooseMask" aria-labelledby="chooseTitle">
+  <div class="modal" style="width:420px">
+    <div class="head"><span id="chooseTitle">选择</span><button class="x" data-close="chooseMask" aria-label="关闭"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="body single">
+      <div class="field">
+        <label id="chooseLabel" for="chooseSelect">选项</label>
+        <select class="select" id="chooseSelect"></select>
+        <div class="choose-multi-list" id="chooseMulti" hidden></div>
+      </div>
+      <div class="field" id="chooseExtra" style="margin-top:8px;display:none"><label for="chooseInput">新分组名称</label><input class="input" id="chooseInput" placeholder="留空则使用所选分组"></div>
+    </div>
+    <div class="foot">
+      <button class="btn" data-close="chooseMask">取消</button>
+      <button class="btn primary" id="chooseOk">确定</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 确认弹窗 -->
+<dialog class="mask" id="confirmMask" aria-labelledby="confirmTitle" aria-describedby="confirmText">
+  <div class="modal" style="width:400px">
+    <div class="head"><span id="confirmTitle">确认</span><button class="x" data-close="confirmMask" aria-label="关闭"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="body single"><div id="confirmText" class="muted" style="line-height:1.65"></div></div>
+    <div class="foot">
+      <button class="btn" data-close="confirmMask">取消</button>
+      <button class="btn primary" id="confirmOk">确定</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 多窗口群控同步器（AdsPower 风格 Synchronizer） -->
+<dialog class="mask" id="syncMask" aria-labelledby="syncModalTitle">
+  <div class="modal" style="width:min(680px, 95vw)">
+    <div class="head">
+      <span id="syncModalTitle">多窗口同步器与群控分发（Synchronizer）</span>
+      <button class="x" data-close="syncMask" aria-label="关闭同步器"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="body single" style="display:flex;flex-direction:column;gap:14px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:9px;background:var(--panel-2);border:1px solid var(--border)">
+        <div>
+          <strong id="syncStateBadge">实时主从同步：未开启</strong>
+          <div class="hint" id="syncStateSub">在主控窗口内的点击、滚轮、输入与网址跳转会实时同步到所有受控窗口。</div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="btn small" type="button" id="syncTileGridBtn">宫格平铺运行窗口</button>
+          <button class="btn small primary" type="button" id="syncToggleBtn">开启实时同步</button>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div class="field">
+          <label for="syncMasterSelect">主控窗口（Master · 须已打开）</label>
+          <select class="select" id="syncMasterSelect"></select>
+        </div>
+        <div class="field">
+          <label>同步项勾选</label>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;min-height:32px;align-items:center;font-size:12.5px">
+            <label style="display:inline-flex;gap:4px;align-items:center"><input type="checkbox" id="syncOptUrl" checked>网址跳转</label>
+            <label style="display:inline-flex;gap:4px;align-items:center"><input type="checkbox" id="syncOptClick" checked>鼠标点击</label>
+            <label style="display:inline-flex;gap:4px;align-items:center"><input type="checkbox" id="syncOptScroll" checked>页面滚轮</label>
+            <label style="display:inline-flex;gap:4px;align-items:center"><input type="checkbox" id="syncOptKey" checked>输入与按键</label>
+          </div>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>被控窗口（Followers · 勾选参与同步或群控广播的运行中窗口）</label>
+        <div id="syncFollowersBox" style="max-height:130px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:5px"></div>
+      </div>
+
+      <div style="border-top:1px solid var(--border-soft);padding-top:12px;display:flex;flex-direction:column;gap:10px">
+        <strong style="font-size:13px">群控广播动作（支持独立剪贴板逐窗口差异化仿真输入）</strong>
+        <div class="field-row">
+          <input class="input" id="syncBroadcastUrl" aria-label="同步打开的网址" style="flex:1" dir="ltr" spellcheck="false" placeholder="输入网址（如 https://x.com/home）一键在全部勾选窗口同步打开">
+          <button class="btn small" type="button" id="syncGoUrlBtn">同步打开网址</button>
+        </div>
+        <div class="field">
+          <label for="syncBroadcastText">仿真人工打字内容（若选「逐窗口分发不同文案」，每行对应 1 个窗口，防止多号文案雷同）</label>
+          <textarea class="input" id="syncBroadcastText" rows="3" placeholder="第 1 个窗口输入的文案&#10;第 2 个窗口输入的文案"></textarea>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:space-between">
+          <input class="input" id="syncTargetSelector" aria-label="输入目标 CSS 选择器" style="flex:1;min-width:210px" dir="ltr" spellcheck="false" placeholder="CSS 选择器（留空输至当前焦点）">
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="btn small" type="button" id="syncTypeSameBtn">全窗口仿真输入相同文案</button>
+            <button class="btn small primary" type="button" id="syncTypeUniqueBtn">逐窗口分发不同文案</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="foot">
+      <button class="btn" data-close="syncMask">关闭面板</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 全局与分组书签预设管理 -->
+<dialog class="mask" id="bookmarksMask" aria-labelledby="bookmarksModalTitle">
+  <div class="modal" style="width:min(700px, 95vw)">
+    <div class="head">
+      <span id="bookmarksModalTitle">全局与分组书签预设（启动窗口自动挂载书签栏）</span>
+      <button class="x" data-close="bookmarksMask" aria-label="关闭书签管理"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="body single" style="display:flex;flex-direction:column;gap:12px">
+      <p class="hint" style="margin:0">添加的书签会在窗口启动时无损同步至浏览器书签栏（同时完整保留你在窗口内手动收藏的书签）。</p>
+      <div style="display:grid;grid-template-columns:1.1fr 1.8fr 0.9fr 1fr auto;gap:6px;align-items:end">
+        <div class="field"><label for="bmTitle">名称</label><input class="input" id="bmTitle" autocomplete="off" placeholder="TikTok 创作者后台"></div>
+        <div class="field"><label for="bmUrl">网址</label><input class="input" id="bmUrl" dir="ltr" autocomplete="off" spellcheck="false" placeholder="https://tiktok.com/creator"></div>
+        <div class="field"><label for="bmFolder">文件夹（可选）</label><input class="input" id="bmFolder" autocomplete="off" placeholder="社媒后台"></div>
+        <div class="field"><label for="bmGroup">适用范围</label><select class="select" id="bmGroup"><option value="">全部窗口</option></select></div>
+        <button class="btn primary" type="button" id="bmAddBtn">添加</button>
+      </div>
+      <details style="border:1px solid var(--border-soft);border-radius:8px;padding:8px 10px">
+        <summary style="cursor:pointer;font-size:12.5px;color:var(--muted)">批量导入书签（支持浏览器导出的 bookmarks.html 或「名称 | 网址」每行一条）</summary>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
+          <textarea class="input" id="bmBulkText" aria-label="批量导入书签内容" rows="3" spellcheck="false" placeholder="X 创作者后台 | https://x.com/home&#10;Meta Business | https://business.facebook.com/"></textarea>
+          <div style="display:flex;justify-content:flex-end"><button class="btn small primary" type="button" id="bmBulkImportBtn">批量导入</button></div>
+        </div>
+      </details>
+      <div id="bmListWrap" style="max-height:240px;overflow:auto;border:1px solid var(--border);border-radius:8px">
+        <table class="grid" style="min-width:100%">
+          <thead><tr><th>书签名称</th><th>网址</th><th>文件夹 / 范围</th><th style="width:72px">操作</th></tr></thead>
+          <tbody id="bmRows"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="foot">
+      <button class="btn" data-close="bookmarksMask">完成</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 单窗口仿真人工粘贴（Paste as Human Typing） -->
+<dialog class="mask" id="pasteHumanMask" aria-labelledby="pasteHumanTitle">
+  <div class="modal" style="width:480px">
+    <div class="head">
+      <span id="pasteHumanTitle">仿真人工输入（规避 Ctrl+V 粘贴检测）</span>
+      <button class="x" data-close="pasteHumanMask" aria-label="关闭"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="body single" style="display:flex;flex-direction:column;gap:10px">
+      <div class="hint">请先在目标浏览器窗口内点击要输入的文本框（或指定下方选择器），系统将按真人击键停留与双字母组节奏逐字敲入。</div>
+      <div class="field">
+        <label for="phText">要仿真敲入的文本内容</label>
+        <textarea class="input" id="phText" rows="4" placeholder="粘贴需要逐字输入的帖子文案、简介或验证码…"></textarea>
+      </div>
+      <div class="field">
+        <label for="phSelector">目标元素选择器（可选，留空直接输入到窗口当前光标焦点处）</label>
+        <input class="input" id="phSelector" dir="ltr" spellcheck="false" placeholder="例如 textarea 或 [contenteditable=&quot;true&quot;]">
+      </div>
+      <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px"><input type="checkbox" id="phSubmit">输入完毕后自动按回车提交</label>
+    </div>
+    <div class="foot">
+      <button class="btn" data-close="pasteHumanMask">取消</button>
+      <button class="btn primary" id="phConfirmBtn">开始仿真输入</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- Cookie Robot 自动养号预热 -->
+<dialog class="mask" id="warmupMask" aria-labelledby="warmupModalTitle">
+  <div class="modal" style="width:500px">
+    <div class="head">
+      <span id="warmupModalTitle">Cookie Robot 自动养号预热</span>
+      <button class="x" data-close="warmupMask" aria-label="关闭"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="body single" style="display:flex;flex-direction:column;gap:10px">
+      <div class="hint" id="warmupTargetHint">自动访问高权重日常站点并执行拟人阅读停留与惯性滚动，为新社媒环境积累自然的本地 Cookie 与浏览记录。</div>
+      <div class="field">
+        <label for="wuPreset">预设站点池</label>
+        <select class="select" id="wuPreset">
+          <option value="social_global">海外社媒通用池（Wikipedia / BBC / Reddit / YouTube / IMDb）</option>
+          <option value="ecommerce_us">北美电商消费池（NYTimes / Amazon / eBay / BestBuy）</option>
+          <option value="tech_creator">科技创作者池（HN / GitHub / StackOverflow / Medium）</option>
+          <option value="custom">自定义预热网址列表</option>
+        </select>
+      </div>
+      <div class="field" id="wuCustomWrap" hidden>
+        <label for="wuUrls">自定义预热网址（每行一个 http:// 或 https://）</label>
+        <textarea class="input" id="wuUrls" rows="4" dir="ltr" spellcheck="false" placeholder="https://www.wikipedia.org/&#10;https://www.reddit.com/"></textarea>
+      </div>
+      <div class="field">
+        <label for="wuDwell">每站点基准阅读停留秒数</label>
+        <input class="input" id="wuDwell" type="number" min="1" max="15" step="0.5" value="2.5">
+      </div>
+    </div>
+    <div class="foot">
+      <button class="btn" data-close="warmupMask">取消</button>
+      <button class="btn primary" id="wuStartBtn">开始养号预热</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="mask live-view-dialog" id="liveViewMask" aria-labelledby="liveViewName">
+  <div class="modal">
+    <div class="live-tabstrip-bar">
+      <div class="live-env-chip" title="当前内嵌操控环境">
+        <span class="live-status-dot" id="liveViewStatus"><i></i><span hidden>连接中…</span></span>
+        <strong id="liveViewName">内嵌视口</strong>
+      </div>
+      <div class="live-tabs" id="liveTabsBar"></div>
+      <button type="button" class="live-win-close" id="liveViewCloseBtn" title="关闭视口 (Esc)" aria-label="关闭内嵌视口"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="live-toolbar">
+      <div class="live-nav-cluster">
+        <button type="button" class="live-icon-btn" id="liveBackBtn" title="后退" aria-label="后退"><svg class="i"><use href="#i-left"/></svg></button>
+        <button type="button" class="live-icon-btn" id="liveFwdBtn" title="前进" aria-label="前进"><svg class="i"><use href="#i-right"/></svg></button>
+        <button type="button" class="live-icon-btn" id="liveReloadBtn" title="刷新页面" aria-label="刷新"><svg class="i"><use href="#i-refresh"/></svg></button>
+      </div>
+      <div class="live-omnibox">
+        <svg class="i live-omnibox-ico" aria-hidden="true"><use id="liveUrlIconUse" href="#i-lock"/></svg>
+        <input type="text" class="live-url-input" id="liveUrlInput" dir="ltr" spellcheck="false" placeholder="输入网址或搜索词，按 Enter 访问…">
+        <button type="button" class="live-omnibox-go" id="liveGoBtn" title="前往网址" aria-label="前往"><svg class="i"><use href="#i-arrow-up-right"/></svg></button>
+      </div>
+      <div class="live-tools">
+        <button type="button" class="live-tool-btn" id="liveFitBtn" title="将后台浏览器调整为 1280×840 标准宽屏"><svg class="i"><use href="#i-expand"/></svg><span>宽屏</span></button>
+        <button type="button" class="live-tool-btn" id="livePasteBtn" title="向当前焦点输入框直接粘贴文本（支持中文、密码、验证码）"><svg class="i"><use href="#i-copy"/></svg><span>粘贴</span></button>
+        <span class="live-tool-sep" aria-hidden="true"></span>
+        <button type="button" class="live-tool-btn" id="liveMinHostBtn" title="收起外部桌面窗口，仅在 Moltskin 内操控"><svg class="i"><use href="#i-panel-right"/></svg><span>收起桌面窗</span></button>
+        <button type="button" class="live-tool-btn" id="liveRestoreHostBtn" hidden title="恢复显示外部桌面窗口"><svg class="i"><use href="#i-window"/></svg><span>显示桌面窗</span></button>
+      </div>
+    </div>
+    <div class="live-stage" id="liveStage">
+      <canvas class="live-canvas" id="liveViewCanvas" tabindex="0" width="1280" height="800"></canvas>
+      <div class="ai-cursor-layer" id="liveStageCursorLayer"></div>
+      <textarea class="live-ime-proxy" id="liveImeProxy" aria-hidden="true"></textarea>
+      <div class="live-empty" id="liveEmptyState" hidden>
+        <div class="live-empty-card">
+          <div class="live-loop-page" id="liveLoopPage" aria-hidden="true">
+            <div class="live-loop-top">
+              <div class="live-loop-url"></div>
+              <div class="live-loop-bar"></div>
+            </div>
+            <div class="live-loop-body">
+              <div class="live-skel hero"></div>
+              <div class="live-loop-cols">
+                <div class="live-skel card-s"></div>
+                <div class="live-skel card-s"></div>
+              </div>
+              <div class="live-skel line-1"></div>
+              <div class="live-skel line-2"></div>
+            </div>
+          </div>
+          <div class="live-empty-meta">
+            <div class="live-empty-title" id="liveEmptyText">正在同步浏览器实时画面…</div>
+            <div class="live-empty-sub" id="liveEmptySub">正在建立本地低延迟投屏通道</div>
+          </div>
+          <button type="button" class="live-retry-btn" id="liveRetryBtn" hidden>重新连接</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<input type="file" id="importFile" accept="application/json,.json" hidden>
+<input type="file" id="extFile" accept=".crx,.zip,application/x-chrome-extension,application/zip" hidden>
+<input type="file" id="restoreFile" accept=".zip,application/zip" hidden>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<dialog class="mask" id="vaultModal" aria-labelledby="vaultModalTitle">
+  <div class="modal" style="width:500px">
+    <div class="head">
+      <span id="vaultModalTitle">新增凭证</span>
+      <button class="x" type="button" id="vaultModalClose" data-close="vaultModal" aria-label="关闭"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+    <form id="vaultForm" style="display:flex;flex-direction:column;min-height:0;flex:1">
+      <div class="body single" style="display:flex;flex-direction:column;gap:12px">
+        <input type="hidden" id="vId">
+        <div class="field">
+          <label for="vTitle">凭证名称 *</label>
+          <input class="input" id="vTitle" required maxlength="120" placeholder="例如：TikTok 美区主号 / Shopify 后台">
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <div class="field">
+            <label for="vPlatform">所属平台</label>
+            <input class="input" id="vPlatform" list="vPlatformList" maxlength="48" placeholder="选择或输入，如 X / Walmart / ChatGPT">
+            <datalist id="vPlatformList">
+              <option value="X"></option><option value="TikTok"></option><option value="Instagram"></option>
+              <option value="Facebook"></option><option value="Reddit"></option><option value="YouTube"></option>
+              <option value="LinkedIn"></option><option value="Discord"></option><option value="Telegram"></option>
+              <option value="Pinterest"></option><option value="Amazon"></option><option value="Walmart"></option>
+              <option value="Shopify"></option><option value="Shopee"></option><option value="Temu"></option>
+              <option value="eBay"></option><option value="Etsy"></option><option value="ChatGPT"></option>
+              <option value="Claude"></option><option value="Gemini"></option><option value="Google"></option>
+              <option value="GitHub"></option>
+            </datalist>
+          </div>
+          <div class="field">
+            <label for="vProfileId">绑定窗口（可选）</label>
+            <select class="select" id="vProfileId"><option value="">不绑定特定窗口</option></select>
+          </div>
+        </div>
+        <div class="field">
+          <label for="vSiteUrl">登录网址（可选）</label>
+          <input class="input" id="vSiteUrl" type="url" spellcheck="false" placeholder="https://www.tiktok.com/login">
+        </div>
+        <div class="field">
+          <label for="vUsername">账号 / 邮箱</label>
+          <input class="input" id="vUsername" autocomplete="off" spellcheck="false" placeholder="username or email">
+        </div>
+        <div class="field">
+          <label for="vPassword">密码（Fernet 加密保存）</label>
+          <div style="display:flex;gap:6px">
+            <input class="input" id="vPassword" type="password" autocomplete="new-password" placeholder="留空则保持原密码不变" style="flex:1">
+            <button class="btn icon" type="button" id="vTogglePwBtn" title="显示或隐藏密码" aria-label="显示或隐藏密码"><svg class="i"><use href="#i-eye"/></svg></button>
+            <button class="btn" type="button" id="vGenPwBtn">生成强密码</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="vTotp">2FA TOTP 密钥（可选）</label>
+          <input class="input mono" id="vTotp" autocomplete="off" spellcheck="false" placeholder="Base32 密钥（编辑时留空保持不变）">
+        </div>
+        <div class="field">
+          <label for="vNotes">备注（可选）</label>
+          <input class="input" id="vNotes" maxlength="500" placeholder="辅助邮箱、恢复提示等">
+        </div>
+      </div>
+      <div class="foot">
+        <button class="btn" type="button" id="vaultCancelBtn" data-close="vaultModal">取消</button>
+        <button class="btn primary" type="submit" id="vaultSaveBtn">保存</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<dialog class="mask" id="quickTagsMask" aria-labelledby="quickTagsTitle">
+  <div class="modal" style="width:460px">
+    <div class="head">
+      <span id="quickTagsTitle">编辑标签</span>
+      <button class="x" type="button" data-close="quickTagsMask" aria-label="关闭"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="body single" style="display:flex;flex-direction:column;gap:14px">
+      <div class="muted" id="quickTagsProfileName" style="font-size:12px;margin-top:-4px"></div>
+      <div class="field">
+        <label>当前标签</label>
+        <div class="qtag-box" id="quickTagsCurrent"></div>
+      </div>
+      <div class="field">
+        <label for="quickTagsInput">新增标签</label>
+        <div style="display:flex;gap:6px">
+          <input class="input" id="quickTagsInput" maxlength="48" placeholder="输入新标签按回车添加，多个可用逗号分隔" style="flex:1">
+          <button class="btn small" type="button" id="quickTagsAddBtn">添加</button>
+        </div>
+      </div>
+      <div class="field" id="quickTagsPoolWrap">
+        <label>已有标签（点击快速增删）</label>
+        <div class="qtag-pool" id="quickTagsPool"></div>
+      </div>
+    </div>
+    <div class="foot">
+      <button class="btn" type="button" data-close="quickTagsMask">取消</button>
+      <button class="btn primary" type="button" id="quickTagsSaveBtn">保存</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 行内快捷设置分组 / 批量移动分组弹窗 -->
+<dialog class="mask" id="quickGroupMask" aria-labelledby="quickGroupTitle">
+  <div class="modal" style="width:min(440px, 94vw)">
+    <div class="head">
+      <span id="quickGroupTitle">移动分组</span>
+      <button class="x" type="button" data-close="quickGroupMask" aria-label="关闭"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="body single" style="display:flex;flex-direction:column;gap:14px">
+      <div class="muted" id="quickGroupTarget" style="font-size:12px;margin-top:-4px"></div>
+      <div class="field">
+        <label>选择目标分组</label>
+        <div class="qgrp-list" id="quickGroupList" role="listbox" aria-label="可选分组"></div>
+      </div>
+      <div class="field">
+        <label for="quickGroupNewInput">或直接新建分组并移入</label>
+        <div style="display:flex;gap:6px">
+          <input class="input" id="quickGroupNewInput" maxlength="48" placeholder="输入新分组名称（例如：TikTok美区矩阵）" style="flex:1">
+          <button class="btn small" type="button" id="quickGroupCreateBtn">新建并选中</button>
+        </div>
+      </div>
+    </div>
+    <div class="foot">
+      <button class="btn" type="button" data-close="quickGroupMask">取消</button>
+      <button class="btn primary" type="button" id="quickGroupSaveBtn">保存分组</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 分组管理：勾选添加/移出组内浏览器窗口弹窗 -->
+<dialog class="mask" id="groupMembersMask" aria-labelledby="groupMembersTitle">
+  <div class="modal" style="width:min(520px, 95vw)">
+    <div class="head">
+      <span id="groupMembersTitle">管理分组成员</span>
+      <button class="x" type="button" data-close="groupMembersMask" aria-label="关闭"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="body single" style="display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+        <input class="input" type="search" id="groupMembersSearch" placeholder="搜索窗口名称、账号或备注…" style="flex:1;min-width:160px;height:30px;font-size:12.5px">
+        <div style="display:flex;gap:5px;align-items:center">
+          <button class="btn small" type="button" id="gmemSelectUngrouped">勾选未分组</button>
+          <button class="btn small" type="button" id="gmemSelectAll">全选</button>
+          <button class="btn small ghost" type="button" id="gmemClearAll">清空</button>
+        </div>
+      </div>
+      <div class="gmem-list" id="groupMembersList"></div>
+      <div class="muted" id="groupMembersSummary" style="font-size:12px"></div>
+    </div>
+    <div class="foot">
+      <button class="btn" type="button" data-close="groupMembersMask">取消</button>
+      <button class="btn primary" type="button" id="groupMembersSaveBtn">保存成员归属</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- AI 网页工作台：生成或加固 AI 防封稳定窗口弹窗 -->
+<dialog class="mask" id="aiWebAddMask" aria-labelledby="aiWebAddTitle">
+  <div class="modal" style="width:min(500px, 95vw)">
+    <div class="head">
+      <span id="aiWebAddTitle">生成 AI 防封稳定窗口</span>
+      <button class="x" type="button" data-close="aiWebAddMask" aria-label="关闭"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="body single" style="display:flex;flex-direction:column;gap:11px">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div class="field">
+          <label for="awPlatform">目标 AI 平台</label>
+          <select class="select" id="awPlatform">
+            <option value="claude">Claude (claude.ai)</option>
+            <option value="chatgpt">ChatGPT (chatgpt.com)</option>
+            <option value="gemini">Gemini (gemini.google.com)</option>
+            <option value="grok">Grok (grok.com)</option>
+            <option value="perplexity">Perplexity (perplexity.ai)</option>
+            <option value="deepseek">DeepSeek (chat.deepseek.com)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="awFpMode">防封指纹策略</label>
+          <select class="select" id="awFpMode">
+            <option value="pure_native">纯净真机稳态（零噪点防降智）</option>
+            <option value="isolated_persona">多号微噪隔离（同机多开防关联）</option>
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label for="awBindProfile">生成方式</label>
+        <select class="select" id="awBindProfile"></select>
+      </div>
+      <div class="field" id="awNameWrap">
+        <label for="awName">窗口名称（选填，留空自动命名）</label>
+        <input class="input" id="awName" placeholder="例如：Claude · 美西静态住宅稳态窗">
+      </div>
+      <div class="field" id="awProxyWrap">
+        <label for="awProxy">绑定纯净静态代理 IP（强烈建议）</label>
+        <select class="select" id="awProxy"></select>
+      </div>
+      <label style="display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12.5px;color:var(--text);cursor:pointer;padding-top:2px">
+        <span>开启固定出口 IP 防跳锁（未绑代理或出口变动时拦截启动）</span>
+        <input class="mem-switch" type="checkbox" id="awIpLock">
+      </label>
+    </div>
+    <div class="foot">
+      <button class="btn" type="button" data-close="aiWebAddMask">取消</button>
+      <button class="btn primary" type="button" id="awSaveBtn">生成防封窗口</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- AI 窗口环境检测报告弹窗 -->
+<dialog class="mask" id="aiWebCheckMask" aria-labelledby="aiWebCheckTitle">
+  <div class="modal" style="width:min(520px, 95vw)">
+    <div class="head">
+      <span id="aiWebCheckTitle" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">AI 窗口环境检测</span>
+      <button type="button" class="x" data-close="aiWebCheckMask" aria-label="关闭"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="body single" style="display:flex;flex-direction:column;gap:10px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <span class="muted" id="awcSubMeta" style="font-size:12px">—</span>
+        <span class="ops-badge" id="awcVerdictBadge">检测中</span>
+      </div>
+      <div class="pf-summary-bar">
+        <div><div class="pf-sum-k">当前出口 IP</div><div class="pf-sum-v" id="awcExitIp">—</div></div>
+        <div><div class="pf-sum-k">网络类型 / 运营商</div><div class="pf-sum-v" id="awcIspType">—</div></div>
+        <div><div class="pf-sum-k">地区时区 · 延迟</div><div class="pf-sum-v" id="awcGeoLatency">—</div></div>
+      </div>
+      <div class="pf-check-list" id="awcChecksList"></div>
+    </div>
+    <div class="foot" style="justify-content:flex-start">
+      <button type="button" class="btn" id="awcRecheckBtn"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg><span>重新检测</span></button>
+      <button type="button" class="btn" id="awcQuickFixBtn" hidden>去绑定代理</button>
+      <div style="margin-left:auto;display:flex;gap:8px">
+        <button type="button" class="btn" data-close="aiWebCheckMask">关闭</button>
+        <button type="button" class="btn primary" id="awcOpenWinBtn">打开窗口</button>
+      </div>
+    </div>
+  </div>
+</dialog>

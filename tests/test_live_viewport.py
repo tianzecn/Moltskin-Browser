@@ -21,12 +21,15 @@ def test_live_view_normalize_url():
 def test_live_view_endpoints_and_ui_elements():
     with TestClient(main.app) as client:
         headers = {"Authorization": f"Bearer {get_token()}"}
-        # HTML contains embedded live viewport dialog & action hooks
+        # HTML contains embedded live viewport dialog & loads modular live-view script
         html = client.get("/").text
         assert 'id="liveViewMask"' in html
         assert 'id="liveViewCanvas"' in html
         assert 'id="agentMonitorTakeoverBtn"' in html
-        assert "openLiveViewport" in html
+        assert "/js/live-view.js" in html
+        live_js_resp = client.get("/js/live-view.js")
+        assert live_js_resp.status_code == 200
+        assert "openLiveViewport" in live_js_resp.text
 
         # Create a profile (not running yet)
         created = client.post(

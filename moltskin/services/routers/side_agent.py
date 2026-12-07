@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from urllib.parse import quote
+
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 
 from ..core import agent as side_agent
-from ..core import db, social_accounts
+from ..core import data_export, db, social_accounts
 
 router = APIRouter()
 
@@ -177,6 +179,9 @@ def chat_side_agent_stream(payload: dict[str, Any]):
     model = str(payload.get("model") or "")
     raw_pinned = payload.get("pinned_profile_ids")
     pinned = [str(x) for x in raw_pinned if x] if isinstance(raw_pinned, list) else None
+    raw_eps = payload.get("attached_endpoints")
+    attached_endpoints = [x for x in raw_eps if isinstance(x, dict)] if isinstance(raw_eps, list) else None
+    workspace = str(payload.get("workspace") or "").strip()[:32]
     return StreamingResponse(
         side_agent.orchestrator.stream_user_turn(
             user_message=message,
@@ -184,9 +189,35 @@ def chat_side_agent_stream(payload: dict[str, Any]):
             mode=mode,
             model=model,
             pinned_profile_ids=pinned,
+            attached_endpoints=attached_endpoints,
+            workspace=workspace,
         ),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/api/v1/agent/export-data")
+def export_agent_data(payload: dict[str, Any]):
+    fmt = str(payload.get("format") or "xlsx").strip().lower()
+    title = str(payload.get("title") or "moltskin-data").strip()
+    rows = payload.get("rows") if isinstance(payload.get("rows"), list) else None
+    raw = payload.get("raw")
+    summary = str(payload.get("summary") or "").strip()
+    try:
+        blob, mime, filename = data_export.export_dataset(
+            fmt,
+            title=title,
+            rows=rows,
+            raw=raw,
+            summary=summary,
+        )
+    except ValueError as exc:
+        raise HTTPException(422, detail={"code": "INVALID_EXPORT_FORMAT", "message": str(exc)}) from exc
+    return Response(
+        content=blob,
+        media_type=mime,
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"},
     )
 
 

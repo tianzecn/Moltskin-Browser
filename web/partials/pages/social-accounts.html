@@ -1,0 +1,30 @@
+    <!-- ============ 社媒运营：账号窗口 ============ -->
+    <section class="page" id="page-social-accounts" data-page="social-accounts">
+      <header class="page-head">
+        <div class="page-title">
+          <h1>社媒运营账号窗口</h1>
+          <p>绑定了社媒平台账号的指纹窗口，和「管理指纹窗口」是同一份数据，这里只显示做社媒运营的那些</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn primary" type="button" id="saNewBtn"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span>新建账号窗口</span></button>
+        </div>
+      </header>
+      <div class="scroll" style="padding-bottom:28px">
+        <div class="card rw-card">
+          <div class="rw-toolbar">
+            <select class="select" id="saPlatFilter" style="width:auto;min-width:136px" aria-label="按平台筛选"><option value="all">全部平台</option></select>
+            <select class="select" id="saStateFilter" style="width:auto;min-width:112px" aria-label="按状态筛选">
+              <option value="all">全部状态</option><option value="running">运行中</option><option value="idle">未运行</option><option value="nocred">待填账号密码</option>
+            </select>
+            <span class="muted" id="saCount" style="margin-left:auto;font-size:12px"></span>
+          </div>
+          <div class="list-scroll">
+            <table class="grid rw-table" id="saTable">
+              <caption class="sr-only">社媒运营账号窗口</caption>
+              <thead><tr id="saHead"></tr></thead>
+              <tbody id="saRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>

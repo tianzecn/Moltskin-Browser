@@ -37,13 +37,13 @@ def _candidate_data_dirs() -> list[Path]:
 
 
 def _probe_live_service(base_url: str, token: str) -> bool:
-    challenge = secrets.token_hex(12)
+    challenge = secrets.token_hex(16)
     try:
-        res = httpx.get(
-            f"{base_url}/api/v1/health",
-            params={"panel_challenge": challenge},
-            timeout=0.6,
-        )
+        with httpx.Client(trust_env=False, timeout=0.8) as probe_client:
+            res = probe_client.get(
+                f"{base_url}/api/v1/health",
+                params={"panel_challenge": challenge},
+            )
         if res.status_code != 200:
             return False
         proof = res.json().get("panel_proof")
@@ -85,6 +85,8 @@ def _resolve_default_connection(
                     port = raw_port
             url = f"http://127.0.0.1:{port}"
         candidates.append((url, tok))
+        if not explicit_api and url != "http://127.0.0.1:8765":
+            candidates.append(("http://127.0.0.1:8765", tok))
 
     if explicit_token and not candidates:
         return (explicit_api or "http://127.0.0.1:8765"), explicit_token
@@ -102,6 +104,22 @@ def _resolve_default_connection(
     return candidates[0]
 
 
+def detect_caller_agent(explicit: str | None = None) -> str:
+    """Auto-detect which external AI agent (Antigravity / Claude / Codex / Cursor) is driving Moltskin."""
+    raw = (explicit or os.environ.get("MOLTSKIN_AGENT_CLIENT") or "").strip().lower()
+    if raw:
+        return raw
+    if os.environ.get("ANTIGRAVITY_AGENT") or os.environ.get("GEMINI_CLI"):
+        return "antigravity"
+    if os.environ.get("CLAUDECODE") or os.environ.get("CLAUDE_CODE_ENTRYPOINT"):
+        return "claude"
+    if os.environ.get("CODEX_CI") or os.environ.get("CODEX_SANDBOX") or os.environ.get("OPENAI_CODEX"):
+        return "codex"
+    if os.environ.get("CURSOR_AGENT") or os.environ.get("CURSOR_TRACE_ID"):
+        return "cursor"
+    return ""
+
+
 class MoltskinClient:
     """Synchronous client for a running Moltskin service."""
 
@@ -110,12 +128,17 @@ class MoltskinClient:
         base_url: str | None = None,
         token: str | None = None,
         timeout: float = 180.0,
+        agent_source: str | None = None,
     ):
         resolved_url, resolved_token = _resolve_default_connection(base_url, token)
         self.base_url = resolved_url
+        headers = {"Authorization": f"Bearer {resolved_token}"}
+        caller = detect_caller_agent(agent_source)
+        if caller:
+            headers["X-Moltskin-Agent"] = caller
         self._client = httpx.Client(
             base_url=f"{self.base_url}/api/v1",
-            headers={"Authorization": f"Bearer {resolved_token}"},
+            headers=headers,
             timeout=timeout,
         )
 
@@ -277,8 +300,9 @@ class MoltskinClient:
     def randomize_chromium(self, profile_id: str, os_family: str = "auto") -> dict[str, Any]:
         return self.reset_fingerprint(profile_id, os_family=os_family)
 
-    def launch(self, profile_id: str) -> dict[str, Any]:
-        return self._request("POST", f"/profiles/{profile_id}/launch")
+    def launch(self, profile_id: str, *, background: bool = False) -> dict[str, Any]:
+        payload = {"background": True} if background else None
+        return self._request("POST", f"/profiles/{profile_id}/launch", json=payload)
 
     def stop(self, profile_id: str) -> dict[str, Any]:
         return self._request("POST", f"/profiles/{profile_id}/stop")
@@ -603,6 +627,32 @@ class MoltskinClient:
                 "target_id": target_id,
                 "wait_until": wait_until,
                 "timeout": timeout,
+            },
+        )
+
+    def capture_network_json(
+        self,
+        profile_id: str,
+        url: str,
+        url_patterns: list[str] | tuple[str, ...],
+        *,
+        target_id: str = "",
+        timeout: float = 8.0,
+        min_captures: int = 1,
+        max_captures: int = 6,
+        settle_seconds: float = 0.35,
+    ) -> dict[str, Any]:
+        return self._request(
+            "POST",
+            f"/profiles/{profile_id}/pages/capture-network",
+            json={
+                "url": url,
+                "url_patterns": list(url_patterns),
+                "target_id": target_id,
+                "timeout": timeout,
+                "min_captures": min_captures,
+                "max_captures": max_captures,
+                "settle_seconds": settle_seconds,
             },
         )
 

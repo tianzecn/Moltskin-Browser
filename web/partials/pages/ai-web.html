@@ -1,0 +1,60 @@
+    <!-- ============ AI 网页工作台：AI 防封稳定窗口生成与稳态体检 ============ -->
+    <section class="page" id="page-ai-web-hub" data-page="ai-web-hub">
+      <header class="page-head">
+        <div class="page-title">
+          <h1>AI 防封稳定窗口</h1>
+          <p>预设同宿主真机硬件画像、WebRTC 仅走代理与固定出口 IP 防跳锁</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn primary" type="button" id="aiWebAddOpenBtn"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span>自定义新建</span></button>
+        </div>
+      </header>
+      <div class="scroll" style="padding-bottom:28px">
+        <div class="aiw-quick-bar" aria-label="按平台一键新建窗口">
+          <span class="aiw-quick-label">一键新建</span>
+          <div class="aiw-quick-list" id="aiWebCatalogGrid"></div>
+        </div>
+
+        <div class="card" style="padding:0;overflow:hidden">
+          <div class="aiw-toolbar">
+            <select class="select" id="aiWebPlatFilter" aria-label="按 AI 平台筛选" style="width:auto;min-width:112px">
+              <option value="all">全部平台</option>
+              <option value="claude">Claude</option>
+              <option value="chatgpt">ChatGPT</option>
+              <option value="gemini">Gemini</option>
+              <option value="grok">Grok</option>
+              <option value="perplexity">Perplexity</option>
+              <option value="deepseek">DeepSeek</option>
+            </select>
+            <select class="select" id="aiWebGradeFilter" aria-label="按状态筛选" style="width:auto;min-width:118px">
+              <option value="all">全部状态</option>
+              <option value="hardened">已绑代理稳态</option>
+              <option value="needs_proxy">待绑代理</option>
+              <option value="at_risk">需加固</option>
+            </select>
+            <button class="btn icon" type="button" id="aiWebRefreshBtn" title="刷新列表" aria-label="刷新列表"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+            <button class="btn small" type="button" id="aiWebCheckAllBtn" title="一键检测全部 AI 窗口的代理连通、IP 类型与防降智指纹"><svg class="i" aria-hidden="true"><use href="#i-bolt"/></svg><span>全部检测</span></button>
+            <span class="sub-count" id="aiWebCountLabel" style="margin-left:auto;white-space:nowrap">共 0 个窗口</span>
+          </div>
+          <div>
+            <table class="grid aiw-table" aria-label="AI 防封稳定窗口列表">
+              <colgroup>
+                <col style="width:31%">
+                <col style="width:21%">
+                <col>
+                <col style="width:190px">
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>窗口 / 硬件环境</th>
+                  <th>指纹模式</th>
+                  <th>代理与固定 IP</th>
+                  <th style="text-align:right">操作</th>
+                </tr>
+              </thead>
+              <tbody id="aiWebRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>

@@ -1,3 +1,4 @@
+from moltskin.services.core.web_templates import render_index_html
 """Per-profile platform and User-Agent Client Hints overrides."""
 
 import os
@@ -30,10 +31,12 @@ def test_launcher_passes_platform_preset(tmp_path, monkeypatch):
 
 
 def test_editor_exposes_platform_field():
-    html = (Path(__file__).resolve().parents[1] / "web" / "index.html").read_text(encoding="utf-8")
+    web = Path(__file__).resolve().parents[1] / "web"
+    html = render_index_html()
+    js = (web / "js" / "profiles.js").read_text(encoding="utf-8")
     assert 'id="fChromiumPlatform"' in html
     assert 'id="bChromiumPlatform"' in html
-    assert 'key: "chromium_platform"' in html
+    assert 'key: "chromium_platform"' in js
 
 
 def test_profile_platform_persists_and_exports(data_dir):

@@ -237,9 +237,11 @@ def prepare_launch(profile_dir: Path, local_fonts: str, headless: bool, *,
         args.append(f"--accept-lang={accept_lang}")
         if LOCALE_CAPABILITY in capabilities:
             args.append(f"--{LOCALE_CAPABILITY}={browser_language}")
-        if (cross_os and target_family == "windows" and
-                SPEECH_VOICES_CAPABILITY in capabilities):
-            args.append(f"--{SPEECH_VOICES_CAPABILITY}={browser_language}")
+    if (cross_os and target_family == "windows" and
+            SPEECH_VOICES_CAPABILITY in capabilities):
+        # Always synthesize Windows speech voices on cross-OS profiles even when
+        # browser_language is unset, so macOS/Linux host voices never leak.
+        args.append(f"--{SPEECH_VOICES_CAPABILITY}={browser_language or 'en-US'}")
     if chromium_user_agent:
         args.append(f"--user-agent={chromium_user_agent}")
     if browser_window_size:
@@ -266,10 +268,11 @@ def prepare_launch(profile_dir: Path, local_fonts: str, headless: bool, *,
         args.append("--moltskin-webgl-renderer=" + renderer)
         webgpu = _webgpu_profile(chromium_webgl)
         if webgpu and WEBGPU_CAPABILITY in capabilities:
-            vendor_id, architecture, label = webgpu
+            vendor_id, architecture, _label = webgpu
             args.append("--moltskin-webgpu-vendor=" + vendor_id)
             args.append("--moltskin-webgpu-architecture=" + architecture)
-            args.append("--moltskin-webgpu-device=" + label)
+            # Keep adapter.info.device / description empty like stock Chromium 159
+            # (W3C WebGPU privacy reduction) instead of emitting non-standard strings.
         if (cross_os and target_family == "windows" and
                 WEBGL_PARAMS_CAPABILITY in capabilities):
             args.append("--moltskin-webgl-profile=windows")
@@ -407,9 +410,10 @@ def check_profile_version(profile_dir: Path, version: str, last_launched: str | 
                 raise ValueError("此环境的 Chromium 数据版本格式异常。")
             versions.append(marker.decode("ascii").strip())
     for previous in versions:
-        if not re.fullmatch(VERSION_PATTERN, previous):
+        if not re.fullmatch(rf"(?:{VERSION_PATTERN}|\d+\.\d+\.\d+)(?:-[A-Za-z0-9.]+)?", previous):
             raise ValueError("此环境的 Chromium 数据版本格式异常。")
-        if int(previous.partition(".")[0]) > int(version.partition(".")[0]):
+        base_previous = previous.partition("-")[0]
+        if int(base_previous.partition(".")[0]) > int(version.partition(".")[0]):
             raise ValueError(f"此环境已使用 Chromium {previous}，请选择同一主版本或更高版本。"
                              "测试旧内核时请新建环境。")
 

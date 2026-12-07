@@ -317,7 +317,7 @@ def sync_profile_platform_credentials(
     if not profile_id or not entries:
         return
     now = db.now()
-    prepared: list[tuple[str, str, str | None, str | None, bool, bool]] = []
+    prepared: list[tuple[str, str, str | None, str | None, bool, bool, str]] = []
     for raw in entries:
         if not isinstance(raw, dict):
             continue
@@ -338,7 +338,10 @@ def sync_profile_platform_credentials(
             social_accounts.parse_totp_input(raw_totp)
             totp_enc = secret_store.encrypt(raw_totp) or ""
         clear_totp = bool(raw.get("clear_totp"))
-        prepared.append((plat, uname, pw_enc, totp_enc, clear_pw, clear_totp))
+        custom_url = str(raw.get("site_url") or "").strip()[:512]
+        if custom_url and "://" not in custom_url:
+            custom_url = f"https://{custom_url}"
+        prepared.append((plat, uname, pw_enc, totp_enc, clear_pw, clear_totp, custom_url))
 
     if not prepared:
         return
@@ -355,15 +358,16 @@ def sync_profile_platform_credentials(
             if pk and pk not in by_plat:
                 by_plat[pk] = r
 
-        for plat, uname, pw_enc, totp_enc, clear_pw, clear_totp in prepared:
+        for plat, uname, pw_enc, totp_enc, clear_pw, clear_totp, custom_url in prepared:
             meta = social_accounts.SOCIAL_PLATFORMS.get(plat) or {}
             label = meta.get("label") or plat
-            site_url = meta.get("url") or ""
+            site_url = custom_url or meta.get("url") or ""
             title = f"{profile_name} · {label}"[:120]
             existing = by_plat.get(plat)
             if existing is not None:
                 next_pw = "" if clear_pw else (pw_enc if pw_enc is not None else (existing["password_enc"] or ""))
                 next_totp = "" if clear_totp else (totp_enc if totp_enc is not None else (existing["totp_secret_enc"] or ""))
+                next_url = custom_url if custom_url else (meta.get("url") or existing["site_url"] or "")
                 conn.execute(
                     """
                     UPDATE vault_items
@@ -371,10 +375,10 @@ def sync_profile_platform_credentials(
                            password_enc = ?, totp_secret_enc = ?, updated_at = ?
                      WHERE id = ?
                     """,
-                    (title, plat, site_url or existing["site_url"], uname, next_pw, next_totp, now, existing["id"]),
+                    (title, plat, next_url, uname, next_pw, next_totp, now, existing["id"]),
                 )
             else:
-                if not (uname or pw_enc or totp_enc):
+                if not (uname or pw_enc or totp_enc or custom_url):
                     continue
                 item_id = f"vt_{uuid.uuid4().hex[:12]}"
                 conn.execute(
@@ -407,7 +411,7 @@ def profile_platform_accounts_summary(row: Any) -> dict[str, dict[str, Any]]:
         try:
             _ensure_table(conn)
             vrows = conn.execute(
-                "SELECT platform, username, password_enc, totp_secret_enc FROM vault_items "
+                "SELECT platform, site_url, username, password_enc, totp_secret_enc FROM vault_items "
                 "WHERE profile_id = ? ORDER BY updated_at DESC",
                 (row["id"],),
             ).fetchall()
@@ -425,6 +429,7 @@ def profile_platform_accounts_summary(row: Any) -> dict[str, dict[str, Any]]:
         if pk not in out:
             out[pk] = {
                 "platform": pk,
+                "site_url": vr["site_url"] or "",
                 "username": vr["username"] or "",
                 "has_password": bool(vr["password_enc"]),
                 "has_totp": bool(vr["totp_secret_enc"]),

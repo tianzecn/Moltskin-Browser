@@ -732,12 +732,20 @@ def launch(profile_id: str, actor: str = "local", *, background: bool = False) -
     if not started:
         raise LaunchError("LAUNCH_CANCELLED", "启动已取消")
 
-    if background and front_pid > 0:
-        def _keep_panel_front(pid_to_keep: int) -> None:
-            restore_frontmost_pid(pid_to_keep, 0.25)
-            restore_frontmost_pid(pid_to_keep, 0.45)
+    if background and not headless:
+        def _keep_background_silent(pid_to_keep: int, pdir: Path) -> None:
+            if pid_to_keep > 0:
+                restore_frontmost_pid(pid_to_keep, 0.15)
+            if not os.environ.get("PYTEST_CURRENT_TEST"):
+                try:
+                    cdp.minimize_browser_window(pdir)
+                except Exception:  # noqa: BLE001
+                    pass
+            if pid_to_keep > 0:
+                restore_frontmost_pid(pid_to_keep, 0.35)
+                restore_frontmost_pid(pid_to_keep, 0.70)
 
-        Thread(target=_keep_panel_front, args=(front_pid,), daemon=True).start()
+        Thread(target=_keep_background_silent, args=(front_pid, profile_dir), daemon=True).start()
 
     if pending_session_cookies:
         try:

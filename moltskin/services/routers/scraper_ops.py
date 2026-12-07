@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse, Response
 
-from ..core import config, scraper_ops
+from ..core import cdp, config, scraper_ops
 
 router = APIRouter(tags=["scraper-ops"])
 
@@ -144,3 +144,41 @@ def api_get_scraper_screenshot(shot_name: str):
     if not shot_path.is_file():
         return JSONResponse(status_code=404, content={"error": {"code": "NOT_FOUND", "message": "截图文件不存在"}})
     return Response(content=shot_path.read_bytes(), media_type="image/png")
+
+
+@router.get("/api/v1/scraper-ops/collect-window")
+def api_get_collect_window():
+    return {"data": scraper_ops.get_collect_window()}
+
+
+@router.put("/api/v1/scraper-ops/collect-window")
+def api_set_collect_window(payload: dict[str, Any]):
+    try:
+        return {"data": scraper_ops.set_collect_window(payload or {})}
+    except ValueError as exc:
+        return JSONResponse(status_code=422, content={"error": {"code": "INVALID_INPUT", "message": str(exc)}})
+
+
+@router.get("/api/v1/scraper-ops/site-cli/directory")
+def api_site_cli_directory():
+    return {"data": scraper_ops.get_site_cli_directory()}
+
+
+@router.post("/api/v1/scraper-ops/site-cli/run")
+def api_site_cli_run(payload: dict[str, Any]):
+    try:
+        return {"data": scraper_ops.execute_site_cli_action(payload or {})}
+    except ValueError as exc:
+        return JSONResponse(status_code=422, content={"error": {"code": "INVALID_INPUT", "message": str(exc)}})
+    except KeyError as exc:
+        return JSONResponse(status_code=404, content={"error": {"code": "NOT_FOUND", "message": str(exc)}})
+    except cdp.CDPError as exc:
+        return JSONResponse(status_code=exc.status, content={"error": {"code": exc.code, "message": exc.message}})
+
+
+@router.post("/api/v1/scraper-ops/site-cli/save-records", status_code=201)
+def api_site_cli_save_records(payload: dict[str, Any]):
+    try:
+        return {"data": scraper_ops.save_site_cli_result_to_records(payload or {})}
+    except ValueError as exc:
+        return JSONResponse(status_code=422, content={"error": {"code": "INVALID_INPUT", "message": str(exc)}})

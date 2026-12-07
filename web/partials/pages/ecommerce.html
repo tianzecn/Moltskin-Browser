@@ -1,0 +1,407 @@
+    <!-- ============ 跨境电商工作台：我的跨境店铺 ============ -->
+    <section class="page" id="page-ecommerce-hub" data-page="ecommerce-hub">
+      <header class="page-head">
+        <div class="page-title">
+          <h1>我的跨境店铺</h1>
+          <p>一店一固定代理 IP：没绑代理禁止打开、防止多店共用同一个 IP、自动生成卖家 2FA 验证码</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn primary" type="button" id="ecomUpsertStoreBtn"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span>新建 / 绑定店铺</span></button>
+        </div>
+      </header>
+      <div class="scroll" style="padding-bottom:28px">
+        <div class="aiw-quick-bar" aria-label="按电商平台一键新建防关联店铺">
+          <span class="aiw-quick-label">一键建店</span>
+          <div class="aiw-quick-list" id="ecomCatalogGrid"></div>
+        </div>
+
+        <section class="ecom-posture-strip" id="ecomSecurityStrip" aria-label="店铺防关联状态概览"></section>
+
+        <div class="card" style="padding:0;overflow:hidden">
+          <div class="aiw-toolbar">
+            <select class="select" id="ecomPlatFilter" style="width:auto;min-width:124px" aria-label="按电商平台筛选">
+              <option value="all">全部平台</option>
+              <option value="Amazon">Amazon</option>
+              <option value="TikTok Shop">TikTok Shop</option>
+              <option value="Shopify">Shopify</option>
+              <option value="Temu">Temu</option>
+              <option value="Shopee">Shopee</option>
+              <option value="Walmart">Walmart</option>
+              <option value="eBay">eBay</option>
+              <option value="Etsy">Etsy</option>
+            </select>
+            <select class="select" id="ecomHealthFilter" style="width:auto;min-width:132px" aria-label="按状态筛选">
+              <option value="all">全部状态</option>
+              <option value="locked_safe">已锁固定 IP</option>
+              <option value="no_proxy">未绑代理 IP</option>
+              <option value="ip_conflict">IP 冲突 / 变动</option>
+            </select>
+            <button class="btn icon" type="button" id="ecomRefreshBtn" title="刷新店铺列表" aria-label="刷新店铺列表"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+            <button class="btn" type="button" id="ecomPreflightAllBtn" title="一键测试所有店铺的代理 IP 是否连通、是否撞 IP"><svg class="i" aria-hidden="true"><use href="#i-bolt"/></svg><span>检测全部 IP</span></button>
+            <div style="margin-left:auto;display:flex;align-items:center;gap:8px">
+              <button class="btn small" type="button" id="ecomExportCsvBtn" hidden><svg class="i" aria-hidden="true"><use href="#i-export"/></svg><span>导出 CSV</span></button>
+              <span class="sub-count" id="ecomStoresCount" style="white-space:nowrap">共 0 家店铺</span>
+            </div>
+          </div>
+          <div>
+            <table class="grid aiw-table" aria-label="跨境店铺防关联环境列表">
+              <colgroup>
+                <col style="width:34.5%">
+                <col style="width:19.5%">
+                <col>
+                <col style="width:138px">
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>店铺窗口 / 站点</th>
+                  <th>卖家账号 / 2FA</th>
+                  <th>代理 IP 与防关联保护</th>
+                  <th style="text-align:right">操作</th>
+                </tr>
+              </thead>
+              <tbody id="ecomStoresRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 跨境电商工作台 2：代理 IP 检测 ============ -->
+    <section class="page" id="page-ecommerce-preflight" data-page="ecommerce-preflight">
+      <header class="page-head">
+        <div class="page-title">
+          <h1>代理 IP 检测</h1>
+          <p>测试买来的代理通不通、是不是容易触发风控二审的云服务器机房 IP、有没有跟现有店铺撞 IP</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn" type="button" id="epPreviewGateTopBtn"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg><span>查看开店检测页效果</span></button>
+          <button class="btn primary" type="button" id="epRunAllMatrixBtn"><svg class="i" aria-hidden="true"><use href="#i-bolt"/></svg><span>检测全部店铺 IP</span></button>
+        </div>
+      </header>
+      <div class="scroll" style="padding-bottom:28px">
+        <div class="ecom-dual-grid">
+          <section class="ecom-panel-card">
+            <div class="ecom-panel-head">
+              <strong>测试代理 IP</strong>
+              <span class="muted" style="font-size:11.5px">自动识别家庭宽带 / 机房 IP</span>
+            </div>
+            <div class="ecom-panel-body">
+              <div class="field">
+                <label for="epPickExistingProxy">选择代理池里已有的代理（可选）</label>
+                <select class="select" id="epPickExistingProxy"></select>
+              </div>
+              <div class="field">
+                <label for="epProbeInput">或粘贴新买的代理连接串（支持 host:port:user:pass / socks5:// / curl）</label>
+                <textarea class="textarea" id="epProbeInput" rows="3" dir="ltr" spellcheck="false" placeholder="例如：socks5://user:pass@38.150.12.88:1080 或 isp.decodo.com:10001:user:pass"></textarea>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px">
+                <button class="btn primary" type="button" id="epRunProbeBtn"><svg class="i" aria-hidden="true"><use href="#i-bolt"/></svg><span>开始测试代理 IP</span></button>
+                <span class="muted" style="font-size:11.5px">支持直接粘贴代理商提供的连接信息</span>
+              </div>
+              <div id="epProbeResultWrap" hidden></div>
+            </div>
+          </section>
+
+          <section class="ecom-panel-card">
+            <div class="ecom-panel-head">
+              <strong>各店铺代理状态</strong>
+              <span class="sub-count" id="epMatrixCount">共 0 家店铺</span>
+            </div>
+            <div class="ecom-panel-body" id="epStoreMatrixList"></div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 跨境电商工作台 3：导入 Cookie 免登录 ============ -->
+    <section class="page" id="page-ecommerce-migration" data-page="ecommerce-migration">
+      <header class="page-head">
+        <div class="page-title">
+          <h1>导入 Cookie 免登录</h1>
+          <p>把旧电脑、VPS 或其他浏览器里已登录的店铺 Cookie 导入进来，打开直接延续登录状态，免输密码</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn" type="button" id="emBackHubBtn"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg><span>返回我的店铺</span></button>
+        </div>
+      </header>
+      <div class="scroll" style="padding-bottom:28px">
+        <div class="ecom-dual-grid">
+          <section class="ecom-panel-card">
+            <div class="ecom-panel-head">
+              <strong>导入老店 Cookie</strong>
+              <span class="ops-badge ok">支持 JSON / Netscape</span>
+            </div>
+            <div class="ecom-panel-body">
+              <div style="display:grid;grid-template-columns:1.4fr 1fr;gap:10px">
+                <div class="field">
+                  <label for="emTargetStore">选择要导入的店铺窗口（需先关闭窗口）</label>
+                  <select class="select" id="emTargetStore"></select>
+                </div>
+                <div class="field">
+                  <label for="emCookieMode">导入方式</label>
+                  <select class="select" id="emCookieMode">
+                    <option value="merge">合并更新（保留已有，推荐）</option>
+                    <option value="replace">清空旧数据并完全替换</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field">
+                <label for="emCookieText">粘贴导出的 Cookie 文本（支持紫鸟 / AdsPower / Cookie-Editor 插件导出的内容）</label>
+                <textarea class="textarea" id="emCookieText" rows="6" dir="ltr" spellcheck="false" placeholder='[{"domain":".amazon.com","name":"session-id","value":"...","path":"/","secure":true}]'></textarea>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <button class="btn primary" type="button" id="emImportCookieBtn"><svg class="i" aria-hidden="true"><use href="#i-import"/></svg><span>导入 Cookie</span></button>
+                <button class="btn" type="button" id="emExportJsonBtn"><svg class="i" aria-hidden="true"><use href="#i-export"/></svg><span>导出备份</span></button>
+                <button class="btn" type="button" id="emClearCookieBtn">清空 Cookie</button>
+              </div>
+              <div class="muted" id="emCookieStatusHint" style="font-size:12px">提示：导入 Cookie 后绑定同国家的固定代理 IP 打开，即可直接保持已登录状态。</div>
+            </div>
+          </section>
+
+          <section class="ecom-panel-card">
+            <div class="ecom-panel-head">
+              <strong>各店铺 Cookie 与后台书签</strong>
+              <span class="sub-count" id="emStoreCount">共 0 家店铺</span>
+            </div>
+            <div class="ecom-panel-body" id="emPatrolStoreList"></div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 跨境电商 2：爆品防跟卖与竞品情报 ============ -->
+    <section class="page" id="page-ecommerce-listings" data-page="ecommerce-listings">
+      <header class="page-head">
+        <div class="page-title">
+          <h1>爆品防跟卖与竞品情报</h1>
+          <p>非店铺买家侦察号盯防 BuyBox 购物车抢夺、生成 Cease &amp; Desist 警告信并联动采集差评痛点</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn" type="button" id="ecomListingsRefreshBtn"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg>刷新列表</button>
+          <button class="btn primary" type="button" id="ecomAddListingBtn"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>新增盯防商品</button>
+        </div>
+      </header>
+      <div class="scroll" style="padding-bottom:28px">
+        <section class="quota in-scroll" id="ecomListingKpis" aria-label="防跟卖与购物车监控概览"></section>
+        <div class="card">
+          <div class="vault-toolbar">
+            <span class="muted" style="font-size:12px">使用非店铺普通买家侦察号核验前台价格与跟卖卖家，严禁动用主力店铺环境访问竞品链接</span>
+            <span class="muted" id="ecomListingsCount" style="margin-left:auto;font-size:12px"></span>
+          </div>
+          <div style="overflow-x:auto">
+            <table class="grid" aria-label="核心 Listing 防跟卖与购物车监控">
+              <thead>
+                <tr>
+                  <th>ASIN / SKU · 商品标题</th>
+                  <th>平台 · 买家侦察号</th>
+                  <th>我方价 vs 购物车价</th>
+                  <th>卖家数 / 跟卖状态</th>
+                  <th>BSR 排名 · 评分</th>
+                  <th style="text-align:right">操作</th>
+                </tr>
+              </thead>
+              <tbody id="ecomListingsRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 跨境电商 3：选品利润与定价测算 ============ -->
+    <section class="page" id="page-ecommerce-profit" data-page="ecommerce-profit">
+      <header class="page-head">
+        <div class="page-title">
+          <h1>选品利润与定价测算</h1>
+          <p>Amazon FBA / TikTok Shop / 独立站 / Temu 全成本毛利、保本底价与保本广告 ROAS 实时推演</p>
+        </div>
+        <div class="head-actions">
+          <span class="muted" id="profitPresetHint" style="font-size:12px">已载入 Amazon FBA 标准佣金模型</span>
+        </div>
+      </header>
+      <div class="scroll" style="padding-bottom:28px">
+        <div class="profit-calc-grid">
+          <section class="panel" style="margin:0">
+            <div class="panel-head">
+              <span>单品成本与平台费率参数</span>
+              <div style="display:inline-flex;align-items:center;gap:6px">
+                <span class="muted" style="font-size:11.5px">快捷平台模板</span>
+                <select class="select" id="pfPlatform" style="height:27px;width:auto;min-width:132px;font-size:12px">
+                  <option value="Amazon">Amazon FBA</option>
+                  <option value="TikTok Shop">TikTok Shop</option>
+                  <option value="Shopify">Shopify 独立站</option>
+                  <option value="Temu">Temu 半托管</option>
+                  <option value="Shopee">Shopee</option>
+                  <option value="Walmart">Walmart WFS</option>
+                </select>
+              </div>
+            </div>
+            <div class="profit-form-grid" id="profitCalcInputs">
+              <div class="field" style="grid-column:span 2">
+                <label for="pfSkuName">选品名称 / SKU 编号</label>
+                <input class="input" id="pfSkuName" placeholder="例如 磁吸无线充桌面支架 Magsafe Stand">
+              </div>
+              <div class="field">
+                <label for="pfFxRate">美元汇率 (USD/CNY)</label>
+                <input class="input" type="number" step="0.01" min="0.1" id="pfFxRate" value="7.20">
+              </div>
+              <div class="field">
+                <label for="pfSalePrice">前台目标售价 ($)</label>
+                <input class="input" type="number" step="0.01" min="0" id="pfSalePrice" value="39.99">
+              </div>
+              <div class="field">
+                <label for="pfCogsCny">1688/工厂拿货价 (¥ RMB)</label>
+                <input class="input" type="number" step="0.1" min="0" id="pfCogsCny" value="48.0">
+              </div>
+              <div class="field">
+                <label for="pfFirstLegCny">单件头程海运/空派 (¥ RMB)</label>
+                <input class="input" type="number" step="0.1" min="0" id="pfFirstLegCny" value="14.5">
+              </div>
+              <div class="field">
+                <label for="pfFulfillment">FBA/FBT 尾程派送费 ($)</label>
+                <input class="input" type="number" step="0.01" min="0" id="pfFulfillment" value="5.40">
+              </div>
+              <div class="field">
+                <label for="pfPlatFeePct">平台类目佣金率 (%)</label>
+                <input class="input" type="number" step="0.1" min="0" max="90" id="pfPlatFeePct" value="15.0">
+              </div>
+              <div class="field">
+                <label for="pfAdPct">广告 TACoS / 达人佣金 (%)</label>
+                <input class="input" type="number" step="0.1" min="0" max="90" id="pfAdPct" value="12.0">
+              </div>
+              <div class="field">
+                <label for="pfReturnPct">退货折损预留率 (%)</label>
+                <input class="input" type="number" step="0.1" min="0" max="90" id="pfReturnPct" value="4.5">
+              </div>
+              <div class="field">
+                <label for="pfOtherCost">包材/仓租/质检杂费 ($)</label>
+                <input class="input" type="number" step="0.01" min="0" id="pfOtherCost" value="0.60">
+              </div>
+              <div class="field">
+                <label for="pfStage">立项状态</label>
+                <select class="select" id="pfStage">
+                  <option value="evaluating">测算评估中</option>
+                  <option value="sampling">立项打样中</option>
+                  <option value="launched">已上架在售</option>
+                </select>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel" style="margin:0;display:flex;flex-direction:column">
+            <div class="panel-head">
+              <span>实时单品单元经济模型 (Unit Economics)</span>
+              <span class="ops-badge ok" id="pfVerdictBadge">毛利健康</span>
+            </div>
+            <div class="profit-result-body">
+              <div>
+                <div class="muted" style="font-size:12px;margin-bottom:4px">预估单件净利润</div>
+                <div class="profit-hero-num" id="pfHeroWrap">
+                  <strong id="pfNetUsd">$0.00</strong>
+                  <span class="muted" id="pfNetCny" style="font-size:13.5px">≈ ¥0.00 / 单</span>
+                </div>
+              </div>
+              <div class="profit-metric-grid">
+                <div class="profit-metric-item"><span>销售净利率 (Net Margin)</span><strong id="pfMarginPct">0.0%</strong></div>
+                <div class="profit-metric-item"><span>资金回报率 (采购 ROI)</span><strong id="pfRoiPct">0.0%</strong></div>
+                <div class="profit-metric-item"><span>零利保本售价 (Break-Even)</span><strong id="pfBreakevenPrice">$0.00</strong></div>
+                <div class="profit-metric-item"><span>广告保本 ROAS / 最高 CPA</span><strong id="pfBreakevenRoas">0.00x</strong></div>
+              </div>
+              <div class="muted" id="pfCostBreakdown" style="font-size:11.5px;line-height:1.5"></div>
+              <div style="display:flex;justify-content:flex-end;gap:8px">
+                <button class="btn primary" type="button" id="pfSaveModelBtn"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>保存到选品立项表</button>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <div class="card">
+          <div class="vault-toolbar">
+            <select class="select" id="pfFilterStage" style="width:auto;min-width:140px" aria-label="按立项阶段筛选">
+              <option value="all">全部立项阶段</option>
+              <option value="evaluating">测算评估中</option>
+              <option value="sampling">立项打样中</option>
+              <option value="launched">已上架在售</option>
+              <option value="dropped">已淘汰</option>
+            </select>
+            <span class="muted" id="pfModelsCount" style="margin-left:auto;font-size:12px"></span>
+          </div>
+          <div style="overflow-x:auto">
+            <table class="grid" aria-label="选品测算立项档案库">
+              <thead>
+                <tr>
+                  <th>选品名称 / 平台</th>
+                  <th>目标售价 · 拿货+头程</th>
+                  <th>单件净利 · 净利率</th>
+                  <th>采购 ROI · 保本 ROAS</th>
+                  <th>立项阶段</th>
+                  <th style="text-align:right">操作</th>
+                </tr>
+              </thead>
+              <tbody id="ecomProfitRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 跨境电商 4：差评客诉与达人寄样 ============ -->
+    <section class="page" id="page-ecommerce-voc" data-page="ecommerce-voc">
+      <header class="page-head">
+        <div class="page-title">
+          <h1>差评客诉与达人寄样</h1>
+          <p>24h 必回买家站内信 SLA、零违规词差评合规安抚草稿与 TikTok Shop 达人寄样挂车追踪</p>
+        </div>
+        <div class="head-actions">
+          <div class="segmented" id="ecomVocTabs" role="tablist" aria-label="售后与达人切换">
+            <button type="button" class="active" data-evoc-tab="voc">售后差评与站内信</button>
+            <button type="button" data-evoc-tab="affiliates">达人寄样履约</button>
+          </div>
+          <button class="btn" type="button" id="ecomAddAffBtn">登记达人寄样</button>
+          <button class="btn primary" type="button" id="ecomAddVocBtn"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>录入客诉/差评</button>
+        </div>
+      </header>
+      <div class="scroll" style="padding-bottom:28px">
+        <section class="quota in-scroll" id="ecomVocKpis" aria-label="售后与达人带货概览"></section>
+
+        <div class="card" id="ecomVocWrap">
+          <div class="vault-toolbar">
+            <select class="select" id="ecomVocStatusFilter" style="width:auto;min-width:136px" aria-label="按工单状态筛选">
+              <option value="all">全部工单状态</option>
+              <option value="pending">待处理 (SLA)</option>
+              <option value="replied">已回复跟进</option>
+              <option value="resolved">已闭环解决</option>
+            </select>
+            <span class="muted" style="font-size:12px">内置合规审查：严禁出现“改好评返现 / 删差评退款”违规敏感词，防止触发平台操纵评论封店</span>
+          </div>
+          <div id="ecomVocList"></div>
+        </div>
+
+        <div class="card" id="ecomAffWrap" hidden>
+          <div class="vault-toolbar">
+            <select class="select" id="ecomAffStageFilter" style="width:auto;min-width:146px" aria-label="按寄样阶段筛选">
+              <option value="all">全部寄样阶段</option>
+              <option value="outreach">建联洽谈中</option>
+              <option value="shipped">样品运输中</option>
+              <option value="delivered">已签收催出片</option>
+              <option value="posted">已发视频挂车</option>
+              <option value="converting">持续爆单转化</option>
+            </select>
+            <span class="muted" id="ecomAffCount" style="margin-left:auto;font-size:12px"></span>
+          </div>
+          <div style="overflow-x:auto">
+            <table class="grid" aria-label="TikTok Shop 达人寄样与挂车带货台账">
+              <thead>
+                <tr>
+                  <th>带货达人 · 平台</th>
+                  <th>寄样商品 SKU · 佣金率</th>
+                  <th>物流单号 · 当前阶段</th>
+                  <th>出单量 · 累计带货 GMV</th>
+                  <th style="text-align:right">操作</th>
+                </tr>
+              </thead>
+              <tbody id="ecomAffRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>

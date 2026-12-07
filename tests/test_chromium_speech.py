@@ -1,7 +1,7 @@
+from moltskin.services.core.web_templates import render_index_html
 """Stable speech-synthesis voices for the selected website language."""
 
 import os
-from pathlib import Path
 import sys
 
 import pytest
@@ -59,7 +59,7 @@ def test_macos_profile_keeps_host_voices(tmp_path, monkeypatch):
 
 
 def test_editor_has_no_speech_field():
-    html = (Path(__file__).resolve().parents[1] / "web" / "index.html").read_text(encoding="utf-8")
+    html = render_index_html()
     assert "moltskin-speech-voices" not in html
 
 

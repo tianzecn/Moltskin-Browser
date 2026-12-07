@@ -30,7 +30,7 @@ uv run pytest -q
 
 - Keep changes scoped to one concern per PR.
 - Add or update unit/integration tests whenever behavior changes.
-- Keep `README.md`, `README.zh-CN.md`, and `chromium/fingerprint-coverage.md` accurate — describe technical mechanisms and verified scope rather than making unverified outcome guarantees.
+- Keep `README.md`, `docs/i18n/README.zh-CN.md`, and `chromium/fingerprint-coverage.md` accurate — describe technical mechanisms and verified scope rather than making unverified outcome guarantees.
 - Never commit build outputs (`dist/`, `out/`, `*.exe`, `*.apk`), local profile data (`data/`), proxy credentials, or API keys.
 
 ## Code style

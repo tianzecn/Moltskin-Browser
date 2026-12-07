@@ -24,14 +24,17 @@ ALL_NON_ZH_CN = ("zh-TW", "en", "ja", "ko", "ru", "uk", "pt", "vi", "th", "hi", 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is required to evaluate web/i18n.js")
 def test_i18n_20langs_and_rtl_switching_cover_all_static_html_and_dynamic_patterns():
     i18n_path = WEB_DIR / "i18n.js"
-    index_path = WEB_DIR / "index.html"
 
     # 1. JavaScript syntax check
     subprocess.run(["node", "--check", str(i18n_path)], check=True)
 
     # 2. Verify #sUiLang includes all 20 languages and RTL CSS block exists
-    raw_html = index_path.read_text(encoding="utf-8")
-    assert ':root[dir="rtl"]' in raw_html
+    from moltskin.services.core.web_templates import render_index_html
+
+    raw_html = render_index_html(WEB_DIR)
+    rtl_css = (WEB_DIR / "styles" / "rtl.css").read_text(encoding="utf-8")
+    assert ':root[dir="rtl"]' in rtl_css
+    assert '<link rel="stylesheet" href="/styles/rtl.css">' in raw_html
     m_sel = re.search(r'<select[^>]*id="sUiLang"[^>]*>([\s\S]*?)</select>', raw_html)
     assert m_sel is not None
     opt_vals = re.findall(r'<option\s+value="([^"]+)"', m_sel.group(1))
@@ -114,8 +117,18 @@ sandbox.window.window = sandbox.window;
 sandbox.window.document = sandbox.document;
 sandbox.window.localStorage = sandbox.localStorage;
 vm.createContext(sandbox);
+const path = require("path");
+const patternsPath = path.join(path.dirname(process.argv[1]), "js", "i18n-patterns.js");
+if (fs.existsSync(patternsPath)) {
+  vm.runInContext(fs.readFileSync(patternsPath, "utf8"), sandbox);
+}
 vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), sandbox);
 const i18n = sandbox.window.MoltskinI18n;
+const i18nDir = path.join(path.dirname(process.argv[1]), "i18n");
+for (const lang of langs) {
+  const pack = JSON.parse(fs.readFileSync(path.join(i18nDir, `${lang}.json`), "utf8"));
+  i18n._registerDict(lang, pack);
+}
 
 // Test RTL / LTR direction toggling
 const dirTrace = {};

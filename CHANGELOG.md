@@ -6,11 +6,11 @@
 
 - **一窗多平台独立账密托管与按域名自动填表（`db.py` + `launcher.py` + `web/index.html`）**：
   - 同一浏览器窗口勾选多个社媒/电商平台时，支持按平台分别独立加密保存账号、密码与 2FA 密钥（`platform_credentials`），窗口列表自动并列展示各平台专属用户名，打开对应网站时按域名精准匹配填入；未设密码窗口提供「待设密码」快捷配置入口。
-- **「AI 网页 Beta」防封稳定工作台与启动前出口漂移拦截（`ai_web_ops.py` + `launcher.py`）**：
-  - 新增面向 ChatGPT、Claude、Gemini、Grok、Perplexity、DeepSeek 网页端的工作台模式，聚焦防封禁与防降智稳定环境生成：支持一键创建宿主机同源零噪声环境（`pure_native`）或跨账号独立画像（`isolated_persona`）、WebRTC 代理对齐，以及启动前出口 IP 漂移锁拦截（`check_pre_launch_ai_guard`）。
-- **自定义养号模版与可定制权限化定时任务（`social_ops.py` + `scheduler.py`）**：
-  - **自动养号自定义模版**：支持用户新建、编辑、删除自定义养号模版（多目标网址顺序浏览、停留时长、随机滚动节奏），与内置预置模版共享时间片执行与完成后自动休眠机制。
-  - **定制化定时调度与细粒度权限**：定时任务升级支持 8 类动作（AI Agent 自然语言指令、多步自定义动作流、社媒养号、书签预热、启动、休眠、关闭、代理巡检）、4 种触发模式（每日含随机抖动、每日多时点、固定分钟间隔、单次定时）及 4 项独立执行权限开关（窗口生命周期、网页读取、页面交互、高危发布 Solo 授权）。
+- **「AI 网页 Beta」稳定会话工作台与启动前出口漂移拦截（`ai_web_ops.py` + `launcher.py`）**：
+  - 新增面向 ChatGPT、Claude、Gemini、Grok、Perplexity、DeepSeek 网页端的工作台模式，聚焦稳定隔离会话生成：支持一键创建宿主机同源零噪声环境（`pure_native`）或跨账号独立画像（`isolated_persona`）、WebRTC 代理对齐，以及启动前出口 IP 漂移锁拦截（`check_pre_launch_ai_guard`）。
+- **自定义巡检模版与可定制权限化定时任务（`social_ops.py` + `scheduler.py`）**：
+  - **日常浏览自定义模版**：支持用户新建、编辑、删除自定义日程浏览模版（多目标网址顺序打开、停留时长、平滑滚动），与内置预置模版共享时间片执行与完成后自动休眠机制。
+  - **定制化定时调度与细粒度权限**：定时任务升级支持 8 类动作（AI Agent 自然语言指令、多步自定义动作流、社媒日常巡检、书签预加载、启动、休眠、关闭、代理巡检）、4 种触发模式（每日含随机抖动、每日多时点、固定分钟间隔、单次定时）及 4 项独立执行权限开关（窗口生命周期、网页读取、页面交互、高危发布人工/Solo 权限控制）。
 - **密码保险箱、代理 IP 与智能内存池全局 UI 精修（`web/index.html`）**：
   - **密码保险箱**：重构为零横向溢出的紧凑 4 列布局，补齐平台品牌矢量图标、去重清洗站点标题、一键复制账号及行内密码显隐预览胶囊（15 秒自动恢复掩码）。
   - **代理 IP**：移除旧版 3D 塑料地球插画，升级为极简矢量空状态与导入格式胶囊提示；修复工具栏左侧留白并新增协议筛选与 3 列展开表单。
@@ -21,7 +21,7 @@
 ### Added & Improved
 
 - **开箱预置 10 大社媒独立窗口与业务分组闭环（`db.py` + `main.py`）**：
-  - 首次安装自动生成 **TikTok、X、Instagram、YouTube、Facebook、LinkedIn、Reddit、Pinterest、Discord、Telegram** 共 10 个预命名独立窗口与预设业务分组（`社媒 · 矩阵主号`、`社媒 · 冷启动养号`、`社媒 · 社群私域`、`电商 · 独立防关联店铺`、`采集 · 轮转号池`），默认直达「浏览器窗口」列表，删除后幂等保留不重复生成。
+  - 首次安装自动生成 **TikTok、X、Instagram、YouTube、Facebook、LinkedIn、Reddit、Pinterest、Discord、Telegram** 共 10 个预命名独立窗口与预设业务分组（`社媒 · 品牌主号`、`社媒 · 日常巡检`、`社媒 · 社群运维`、`电商 · 多区域独立店铺`、`采集 · 轮转环境池`），默认直达「浏览器窗口」列表，删除后幂等保留不重复生成。
   - 补齐窗口与分组全流程闭环：列表「分组」列悬停一键移动/新建分组并移入、分组页「管理窗口」批量增减成员及状态胶囊成员预览（`PUT /api/v1/groups/{group_id}/members`）。
 - **系统网络出口 IP 实时探测与 249 地区真实国旗显示（`proxy_checker.py` + `web/index.html`）**：
   - 支持读取系统代理（`scutil` / TUN / 环境变量）与离线 MMDB 回退，全面移除旧版橙色「直」徽章，动态展示真实出口国家国旗与公网 IP；补齐 `Shopify`、`Shopee`、`Temu`、`eBay`、`Etsy`、`Walmart` 官方矢量图标。
@@ -29,7 +29,7 @@
   - 内置本地素材保险库（`POST /api/v1/social-ops/media`）与无痕文件注入（`DOM.setFileInputFiles`，支持穿透 Shadow DOM / iframe 且零 `Runtime.enable` 痕迹），支持日历单日拖拽、弹窗拖拽及 `同名视频+文案.txt` 批量拖入自动错峰排期。
   - 新增 `upload_file_to_page`、`stage_social_media`、`schedule_social_post`、`batch_schedule_social_posts`、`list_social_calendar`、`run_social_calendar_task` 共 6 项 MCP 工具。
 - **社媒工作台与中控界面极简化精修**：
-  - **内容排期月历**与**自动养号**彻底解耦；自动养号页精简冗余统计卡，平铺 **TikTok / Reddit / X / Instagram / YouTube / LinkedIn** 6 套预置养号模版卡片，支持一键真实浏览执行并自动休眠释放内存。
+  - **内容排期月历**与**日常浏览日程**彻底解耦；日程页精简冗余统计卡，平铺 **TikTok / Reddit / X / Instagram / YouTube / LinkedIn** 6 套预置浏览模版卡片，支持一键真实浏览执行并自动休眠释放内存。
   - 移除「首页」将「浏览器窗口」设为默认落地页；移除右侧 AI 中控栏顶部的冗余接口配置块（统一收敛至系统设置页）；精简账号数据看板冗余告警列实现零横向滚动。
 
 ## 0.9.0-beta.2 — 2026-12-01
@@ -76,7 +76,7 @@
   - **账号凭证加密、RFC 6238 2FA 动态码与一键生物特征填表**（`social_accounts.py`）：内置 X、TikTok、Instagram、Facebook、Reddit、YouTube、Discord、LinkedIn 等 12 类社媒快捷预设；账号密码与 Base32 / `otpauth://totp/...` 密钥经 `Fernet` 加密落盘，控制面板与窗口专属起始页（`workbench.html`）实时展示 6 位动态验证码倒计时，支持隔离域识别登录/密码/OTP 输入框并按拟人击键节奏一键填入。
   - **拟人粘贴输入（Paste as Human Typing）**：按双字母组节奏（支持 ASCII 与 CJK IME 分段）逐字真实输入长文案，全程零 `paste` 剪贴板事件触发。
   - **多窗口一键排列与无痕多窗口同步器（`window_manager.py`）**：支持 `grid`（宫格平铺）、`horizontal`（横向并排）、`cascade`（层叠瀑布）窗口自动排版；提供基于 `Page.createIsolatedWorld` 的主从实时同步器及 `paste_unique` 多窗口差异化独立文案群发。
-  - **共享书签无损注入与 Cookie Robot 自动养号（`bookmarks_warmup.py`）**：支持 Netscape `bookmarks.html` 与批量文本导入，启动窗口时无损合并至 `Default/Bookmarks` 并自动开启书签栏（保留用户手存书签）；内置 `social_global`、`ecommerce_us`、`tech_creator` 站点池拟人滑动预热。
+  - **共享书签无损注入与书签预加载（`bookmarks_warmup.py`）**：支持 Netscape `bookmarks.html` 与批量文本导入，启动窗口时无损合并至 `Default/Bookmarks` 并自动开启书签栏（保留用户手存书签）；内置 `social_global`、`ecommerce_us`、`tech_creator` 站点池定时预加载。
 - **内核补丁 `0033-social-uach-and-headless-stealth`**：修复同时传入 `--user-agent` 与 `--moltskin-platform` 时上游 `GetUserAgentMetadata()` 触发 `kUACHOverrideBlank` 提前返回导致 `Sec-CH-UA-Arch` / `Bitness` / `Platform-Version` / `Full-Version-List` 被置空的风控漏洞，并在 `--moltskin-hide-webdriver` 下彻底抑制无头模式 `HeadlessChrome` UA 标识。
 - **行为生物特征引擎（`humanize.py`）**：为无痕 CDP 与 MCP 页面操控引入每标签页持久光标记忆、费茨定律 + 非对称最小急动度曲线 + 三次贝塞尔手腕弧线 + 阻尼微震颤与过冲回正、二维截断高斯热区采样、多帧惯性滚轮以及双字母组击键动力学。
 - **纯自研 Moltskin Chromium 单内核架构**：彻底移除第三方 Firefox/Camoufox 运行时依赖，全链路（环境生命周期、一键随机指纹预设、无头 CreepJS 自检截图、隔离域指纹实测、Cookie/存储同步、备份恢复及代理/离线 MMDB 探测）统一收口至自研 Moltskin Chromium 内核，并支持历史数据库与旧备份自动无感迁移。

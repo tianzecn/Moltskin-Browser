@@ -33,6 +33,9 @@ ESTIMATED_PER_EXTRA_TAB_MB = 55
 _lock = threading.Lock()
 _last_activity: dict[str, float] = {}
 _active_leases: dict[str, dict[str, Any]] = {}
+_agent_controls: dict[str, dict[str, Any]] = {}
+AGENT_ACTIVE_WINDOW_SEC = 30.0
+_KNOWN_AGENTS = frozenset({"antigravity", "claude", "codex", "cursor", "moltskin", "cli"})
 _stats: dict[str, Any] = {
     "total_hibernations": 0,
     "auto_swaps": 0,
@@ -76,6 +79,76 @@ def release_lease(profile_id: str) -> None:
 def active_leases_snapshot() -> dict[str, dict[str, Any]]:
     with _lock:
         return {k: dict(v) for k, v in _active_leases.items()}
+
+
+def normalize_agent_name(raw: str | None) -> str:
+    val = (raw or "").strip().lower()
+    if not val:
+        return ""
+    if "antigravity" in val or "gemini" in val:
+        return "antigravity"
+    if "claude" in val:
+        return "claude"
+    if "codex" in val or "openai" in val:
+        return "codex"
+    if "cursor" in val:
+        return "cursor"
+    if "moltskin" in val:
+        return "moltskin"
+    if val in _KNOWN_AGENTS:
+        return val
+    return "cli"
+
+
+def record_agent_control(profile_id: str | None, agent: str, action: str = "") -> None:
+    if not profile_id:
+        return
+    norm = normalize_agent_name(agent)
+    if not norm:
+        return
+    now_ts = time.time()
+    with _lock:
+        existing = _agent_controls.get(profile_id)
+        if existing and existing.get("agent") == norm:
+            existing["last_active_at"] = now_ts
+            if action:
+                existing["last_action"] = action[:48]
+        else:
+            _agent_controls[profile_id] = {
+                "agent": norm,
+                "started_at": now_ts,
+                "last_active_at": now_ts,
+                "last_action": action[:48] if action else "",
+            }
+        _last_activity[profile_id] = now_ts
+
+
+def clear_agent_control(profile_id: str | None) -> None:
+    if not profile_id:
+        return
+    with _lock:
+        _agent_controls.pop(profile_id, None)
+
+
+def get_agent_control(profile_id: str | None) -> dict[str, Any] | None:
+    if not profile_id:
+        return None
+    with _lock:
+        entry = _agent_controls.get(profile_id)
+        if not entry:
+            return None
+        now_ts = time.time()
+        idle_sec = max(0, int(now_ts - float(entry["last_active_at"])))
+        dur_sec = max(0, int(now_ts - float(entry["started_at"])))
+        return {
+            "agent": entry["agent"],
+            "started_at": entry["started_at"],
+            "last_active_at": entry["last_active_at"],
+            "last_action": entry.get("last_action", ""),
+            "active": idle_sec < AGENT_ACTIVE_WINDOW_SEC,
+            "idle_seconds": idle_sec,
+            "duration_seconds": dur_sec,
+        }
 
 
 def _parse_iso_epoch(raw: str | None) -> float:
