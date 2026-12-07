@@ -4,6 +4,10 @@
 (function () {
   "use strict";
 
+  // Patterns are evaluated by web/i18n.js, whose translateText is private to that file;
+  // nested text goes through its public API instead.
+  const translateText = (text, lang) => window.MoltskinI18n.t(text, lang);
+
   window.__MOLTSKIN_I18N_PATTERNS = [
     {
       re: /^共\s*([\d,]+)\s*条$/,

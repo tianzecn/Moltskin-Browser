@@ -7,6 +7,9 @@
   function _getLang() {
     return (window.MoltskinI18n && window.MoltskinI18n.getLang) ? window.MoltskinI18n.getLang() : "zh-CN";
   }
+  function _translate(text) {
+    return window.MoltskinI18n ? window.MoltskinI18n.t(text, _getLang()) : text;
+  }
 
   const MODE_STORAGE_KEY = "moltskin_ui_mode";
   const ACCENT_STORAGE_KEY = "moltskin_ui_accent";
@@ -523,7 +526,7 @@
     }
 
     const rawWinSeries = winGroup === "platform" ? (win.daily_by_platform || []) : (win.daily_by_profile || []);
-    const winSeries = rawWinSeries.map((s) => ({ ...s, label: translateText(String(s.label || ""), _getLang()) }));
+    const winSeries = rawWinSeries.map((s) => ({ ...s, label: _translate(String(s.label || "")) }));
     renderStackedBarChart(
       document.getElementById("usageWinChart"),
       document.getElementById("usageWinTooltip"),
@@ -590,7 +593,7 @@
     }));
     const tokSeries = ((tokGroup === "model" && rawModels.length) ? rawModels : ioSeries).map((s) => ({
       ...s,
-      label: translateText(String(s.label || ""), _getLang()),
+      label: _translate(String(s.label || "")),
     }));
 
     renderMultiLineChart(
