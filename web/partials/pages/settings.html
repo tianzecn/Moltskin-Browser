@@ -409,6 +409,7 @@
                     <span class="st-row-desc" id="cloudWhere"></span>
                   </div>
                   <div class="cloud-actions">
+                    <button class="btn small" type="button" id="cloudSyncNow">立即同步</button>
                     <button class="btn small" type="button" id="cloudRefresh">刷新</button>
                     <button class="btn small" type="button" id="cloudLogout">退出登录</button>
                   </div>
@@ -416,6 +417,14 @@
                 <div class="cloud-usage">
                   <div class="km-prog-track"><div class="km-prog-fill" id="cloudUsageFill"></div></div>
                   <div class="km-prog-meta" id="cloudUsageText"></div>
+                </div>
+                <div class="st-row cloud-auto">
+                  <div class="st-row-info">
+                    <span class="st-row-label" id="cloudAutoLabel">自动同步</span>
+                    <span class="st-row-desc">上传过的环境关闭后自动上传，打开前先取回云端的新版本；同一系统的设备新上传的环境会自动下载到本机。其他系统上传的版本需要手动确认。</span>
+                    <span class="st-row-desc" id="cloudAutoStatus" aria-live="polite"></span>
+                  </div>
+                  <button type="button" class="st-switch" role="switch" aria-checked="true" id="cloudAutoSwitch" aria-labelledby="cloudAutoLabel"></button>
                 </div>
                 <div class="km-list" id="cloudList" aria-live="polite"></div>
               </div>

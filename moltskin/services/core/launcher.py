@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 import json
 import os
@@ -27,6 +27,12 @@ _active_bridges: dict[str, ProxyBridge] = {}
 # changed inside a BEGIN IMMEDIATE transaction, the same one launch() uses to reserve.
 _data_operation_ids: set[str] = set()
 _data_operation_lock = Lock()
+
+# Extension points for account sync, so the launcher does not depend on it.
+# A launch hook runs before a profile starts and may raise LaunchError to refuse the launch.
+launch_hooks: list[Callable[[str], None]] = []
+# A session-end hook runs after a browser session has ended, on the monitor or reaper thread.
+session_end_hooks: list[Callable[[str], None]] = []
 
 
 def _close_bridge(session_id: str) -> None:
@@ -123,6 +129,11 @@ def _finish_session(
             "UPDATE profiles SET status=?, updated_at=? WHERE id=? AND last_session_id=?",
             (profile_status, db.now(), profile_id, session_id),
         )
+    for hook in session_end_hooks:
+        try:
+            hook(profile_id)
+        except Exception as exc:  # noqa: BLE001 - a hook must not break session cleanup; it is logged instead
+            db.log("session.end_hook_failed", profile_id, {"hook": getattr(hook, "__qualname__", ""), "error": str(exc)})
 
 
 def _recover_exit(session, code: str, message: str) -> None:
@@ -389,6 +400,8 @@ def _auto_autofill_watcher(profile_id: str, profile_dir: Path, proc: subprocess.
 
 
 def launch(profile_id: str, actor: str = "local", *, background: bool = False) -> dict:
+    for hook in launch_hooks:
+        hook(profile_id)
     with db.session() as conn:
         profile = conn.execute("SELECT * FROM profiles WHERE id=?", (profile_id,)).fetchone()
         if profile is None:

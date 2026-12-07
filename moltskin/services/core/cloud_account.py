@@ -114,10 +114,10 @@ def raise_for_response(response: httpx.Response, *, signed_in: bool = False) -> 
 
 
 def call(server_url: str, method: str, path: str, *, token: str | None = None, json: Any = None,
-         params: dict[str, Any] | None = None) -> Any:
+         params: dict[str, Any] | None = None, timeout: httpx.Timeout = REQUEST_TIMEOUT) -> Any:
     """Send one JSON request and return its ``data``; transport failures become CLOUD_UNREACHABLE."""
     try:
-        with http_client(server_url, token) as client:
+        with http_client(server_url, token, timeout=timeout) as client:
             response = client.request(method, path, json=json, params=params)
     except httpx.HTTPError as exc:
         raise CloudError("CLOUD_UNREACHABLE", f"无法连接同步服务器：{exc}", 502) from exc
@@ -278,7 +278,9 @@ def _save(account: Account) -> None:
     with db.session() as conn:
         conn.execute("BEGIN IMMEDIATE")
         conn.execute("DELETE FROM cloud_account")
-        conn.execute("DELETE FROM cloud_profiles")
+        # Sync bookkeeping of another account's workspace means nothing here; signing back in
+        # to the same account keeps it, so profiles stay synced across a sign-out.
+        conn.execute("DELETE FROM cloud_profiles WHERE workspace_id != ?", (account.workspace_id,))
         conn.execute(
             "INSERT INTO cloud_account(id, server_url, email, device_id, device_name, workspace_id, device_token, "
             "workspace_key, signed_in_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -292,6 +294,17 @@ def _clear() -> None:
     with db.session() as conn:
         conn.execute("BEGIN IMMEDIATE")
         conn.execute("DELETE FROM cloud_account")
-        # Revisions belong to the signed-in account; another account starts from scratch.
-        conn.execute("DELETE FROM cloud_profiles")
     db.log("cloud.sign_out")
+
+
+def auto_sync_enabled() -> bool:
+    with db.session() as conn:
+        row = conn.execute("SELECT auto_sync FROM cloud_account WHERE id=1").fetchone()
+    return bool(row and row["auto_sync"])
+
+
+def set_auto_sync(enabled: bool) -> None:
+    with db.session() as conn:
+        changed = conn.execute("UPDATE cloud_account SET auto_sync=? WHERE id=1", (int(enabled),)).rowcount
+    if not changed:
+        raise CloudError("CLOUD_SIGNED_OUT", "请先在设置中登录同步账号", 401)

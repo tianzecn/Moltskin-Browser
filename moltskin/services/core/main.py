@@ -34,6 +34,7 @@ from platforms import current as host_platform
 from . import (
     cdp,
     chromium_presets,
+    cloud_autosync,
     config,
     cookies as cookie_store,
     db,
@@ -616,6 +617,9 @@ async def lifespan(app: FastAPI):
     health_thread.start()
     Thread(target=reap_loop, args=(stop_event,), daemon=True).start()
     scheduler.start(stop_event)
+    if not os.environ.get("PYTEST_CURRENT_TEST"):
+        # Tests drive auto sync directly; a background pass would race their assertions.
+        cloud_autosync.start(stop_event)
     memory_governor.start()
     try:
         yield

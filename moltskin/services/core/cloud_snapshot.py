@@ -19,6 +19,7 @@ The whole snapshot is encrypted on this device before upload (see ``sync_crypto`
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import hashlib
 import io
 import json
 import os
@@ -87,6 +88,28 @@ def _profile_extensions(profile_id: str) -> list[dict[str, Any]]:
             (profile_id,),
         ).fetchall()
     return [dict(row) for row in rows]
+
+
+def state_digest(profile_id: str, profile_dir: Path) -> str:
+    """Fingerprint of everything a snapshot is built from (file sizes and times, extensions).
+
+    Comparing it with the one taken at the last sync tells whether the profile changed while
+    its browser was closed, e.g. by a cookie import or copying state from another profile.
+    """
+    digest = hashlib.sha256()
+    files = dict((rel, path) for path, rel in backup.iter_chromium_state_files(profile_dir))
+    bookmarks = profile_dir / BOOKMARKS
+    if bookmarks.is_file() and not bookmarks.is_symlink():
+        files[BOOKMARKS] = bookmarks
+    for rel in sorted(files):
+        try:
+            stat = files[rel].stat()
+        except FileNotFoundError:
+            continue  # removed while walking
+        digest.update(f"{rel}\0{stat.st_size}\0{stat.st_mtime_ns}\n".encode())
+    for ext in _profile_extensions(profile_id):
+        digest.update(f"ext\0{ext['id']}\0{ext['version']}\0{ext['enabled']}\n".encode())
+    return digest.hexdigest()
 
 
 def _add_bytes(tar: tarfile.TarFile, name: str, data: bytes) -> None:

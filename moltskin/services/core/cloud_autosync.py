@@ -1,0 +1,345 @@
+"""Automatic profile sync for the signed-in account.
+
+Only profiles this device already syncs (uploaded or downloaded once) take part:
+
+- Before one launches, its cloud lease is claimed so other devices see it in use, and a
+  newer revision uploaded from the same operating system is downloaded first.
+- After it closes, it is uploaded in the background. Settings edits are uploaded too.
+- A background loop retries failed uploads, keeps the leases of running profiles alive,
+  releases the others, and downloads newer revisions as well as profiles that another
+  device on the same operating system uploaded for the first time.
+
+A revision uploaded from another operating system is never applied automatically: fonts,
+voices and other system traits would change, so the user confirms that download by hand.
+Changes on both sides are a conflict the user resolves by choosing which copy to keep.
+"""
+
+from __future__ import annotations
+
+from threading import Event, Lock, Thread
+import time
+from typing import Any
+
+import httpx
+
+from . import cloud_account, cloud_transfer, db, launcher
+from .cloud_account import Account, CloudError
+
+PULL_SECONDS = 300
+TICK_SECONDS = 30
+LEASE_RENEW_SECONDS = 240  # the server keeps a lease for 600 s
+RETRY_SECONDS = 120
+CLOSE_RETRY_SECONDS = 10  # the browser may still hold the profile files just after closing
+# Launching waits for this check, so an unreachable server must not stall it for long.
+LAUNCH_TIMEOUT = httpx.Timeout(8.0, connect=4.0)
+
+CONFLICT = ("CLOUD_CONFLICT", "本机和云端都有新的改动，请选择保留哪一份")
+OTHER_OS = ("CLOUD_NEWER_OTHER_OS", "云端有在其他操作系统上更新的版本，需要手动确认下载")
+
+_lock = Lock()
+_leases: dict[str, float] = {}  # profile_id -> monotonic time the lease was last claimed
+_retry_at: dict[str, float] = {}  # profile_id -> monotonic time an upload may be tried again
+_wake = Event()
+_thread: Thread | None = None
+_next_pull = 0.0
+_status: dict[str, Any] = {"last_run_at": None, "last_error": None}
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def _signed_in() -> Account | None:
+    try:
+        return cloud_account.current()
+    except CloudError:
+        return None  # keys unreadable: the settings card asks the user to sign in again
+
+
+def _auto_account() -> Account | None:
+    account = _signed_in()
+    return account if account is not None and cloud_account.auto_sync_enabled() else None
+
+
+def _running_ids() -> set[str]:
+    placeholders = ",".join("?" for _ in launcher.ACTIVE_STATES)
+    with db.session() as conn:
+        return {
+            row["profile_id"]
+            for row in conn.execute(
+                f"SELECT DISTINCT profile_id FROM sessions WHERE state IN ({placeholders})", launcher.ACTIVE_STATES
+            )
+        }
+
+
+def _claimed(profile_id: str) -> None:
+    with _lock:
+        _leases[profile_id] = time.monotonic()
+
+
+def _release(account: Account, profile_id: str) -> None:
+    with _lock:
+        held = _leases.pop(profile_id, None)
+    if held is None:
+        return
+    try:
+        cloud_transfer.release_lease(account, profile_id)
+    except CloudError:
+        pass  # an unreleased lease expires on the server by itself
+
+
+def status() -> dict[str, Any]:
+    return {**_status, "running": _thread is not None and _thread.is_alive()}
+
+
+def wake() -> None:
+    """Run a sync pass now (after signing in, toggling auto sync or a manual request)."""
+    global _next_pull
+    _next_pull = 0.0
+    _wake.set()
+
+
+# ---------------------------------------------------------------------------
+# Launcher hooks
+# ---------------------------------------------------------------------------
+
+
+def before_launch(profile_id: str) -> None:
+    account = _auto_account()
+    if account is None:
+        return
+    sync = cloud_transfer.tracked(account.workspace_id).get(profile_id)
+    if sync is None or profile_id in _running_ids():
+        return
+    try:
+        lease = cloud_transfer.acquire_lease(account, profile_id, timeout=LAUNCH_TIMEOUT)
+    except CloudError as exc:
+        if exc.code == "PROFILE_IN_USE":
+            raise launcher.LaunchError("PROFILE_IN_USE", exc.message, 409) from exc
+        if exc.code == "PROFILE_NOT_FOUND":
+            # Deleted from the cloud on another device: this one stops syncing it.
+            cloud_transfer.forget(account.workspace_id, profile_id)
+            return
+        # Offline or server trouble: open the local copy. The upload after closing finds out
+        # whether the cloud moved on meanwhile and reports a conflict instead of overwriting.
+        cloud_transfer.record_error(account.workspace_id, profile_id, exc.code, exc.message)
+        return
+    _claimed(profile_id)
+    if lease["revision"] <= sync["revision"]:
+        return
+    local = cloud_transfer.local_profiles().get(profile_id)
+    if local is not None and cloud_transfer.is_dirty(sync, local):
+        _release(account, profile_id)
+        cloud_transfer.record_error(account.workspace_id, profile_id, *CONFLICT)
+        raise launcher.LaunchError(
+            "CLOUD_CONFLICT", "这个环境在本机和其他设备上都有新的改动，请先在设置的账号同步里选择保留哪一份", 409
+        )
+    try:
+        cloud_transfer.download(account, profile_id, actor="autosync")
+    except CloudError as exc:
+        _release(account, profile_id)
+        if exc.code == "CROSS_OS_CONFIRM_REQUIRED":
+            cloud_transfer.record_error(account.workspace_id, profile_id, *OTHER_OS)
+            raise launcher.LaunchError(
+                "CLOUD_NEWER_OTHER_OS",
+                "云端有在其他操作系统上更新的版本，请先在设置的账号同步里确认下载，或上传本机版本覆盖云端",
+                409,
+            ) from exc
+        raise launcher.LaunchError("CLOUD_DOWNLOAD_FAILED", f"无法下载云端的新版本：{exc.message}", 502) from exc
+    except launcher.LaunchError:
+        _release(account, profile_id)
+        raise
+
+
+def after_session(profile_id: str) -> None:
+    account = _signed_in()
+    if account is None:
+        return
+    # Flag the change even with auto sync off, so a later pull never overwrites it.
+    if cloud_transfer.mark_pending(account.workspace_id, profile_id):
+        with _lock:
+            _retry_at.pop(profile_id, None)
+        _wake.set()
+
+
+# ---------------------------------------------------------------------------
+# Sync pass
+# ---------------------------------------------------------------------------
+
+
+def _due(profile_id: str) -> bool:
+    with _lock:
+        return _retry_at.get(profile_id, 0.0) <= time.monotonic()
+
+
+def _retry_later(profile_id: str, seconds: float) -> None:
+    with _lock:
+        _retry_at[profile_id] = time.monotonic() + seconds
+
+
+def _upload(account: Account, profile_id: str) -> None:
+    try:
+        cloud_transfer.upload(account, profile_id, actor="autosync")
+    except launcher.LaunchError:
+        _retry_later(profile_id, CLOSE_RETRY_SECONDS)  # still open, or files busy
+    except CloudError as exc:
+        if exc.code == "REVISION_CONFLICT":
+            cloud_transfer.record_error(account.workspace_id, profile_id, *CONFLICT)
+        else:
+            cloud_transfer.record_error(account.workspace_id, profile_id, exc.code, exc.message)
+        _retry_later(profile_id, RETRY_SECONDS)
+        if exc.code == "CLOUD_SIGNED_OUT":
+            raise
+    else:
+        with _lock:
+            _retry_at.pop(profile_id, None)
+
+
+def _download(account: Account, remote: dict[str, Any]) -> None:
+    profile_id = remote["id"]
+    try:
+        cloud_transfer.download(account, profile_id, remote=remote, actor="autosync")
+    except launcher.LaunchError:
+        pass  # opened meanwhile; the next pass tries again
+    except CloudError as exc:
+        if exc.code == "CLOUD_SIGNED_OUT":
+            raise
+        if cloud_transfer.tracked(account.workspace_id).get(profile_id) is not None:
+            cloud_transfer.record_error(account.workspace_id, profile_id, exc.code, exc.message)
+        else:
+            # A new profile has no sync record to hold the error yet; the card shows it.
+            _status["last_error"] = {"code": exc.code, "message": exc.message, "profile_id": profile_id}
+
+
+def sync_once(account: Account, *, pull: bool = True) -> None:
+    """Reconcile every cloud profile with this device once, then keep or release leases.
+
+    ``pull=False`` (a pass woken by a closed browser) only uploads.
+    """
+    remote = cloud_transfer.remote_profiles(account)
+    host_os = cloud_account.host_os()
+    running = _running_ids()
+    syncs = cloud_transfer.tracked(account.workspace_id)
+    local = cloud_transfer.local_profiles()
+    remote_ids = {row["id"] for row in remote}
+
+    for profile_id in set(syncs) - remote_ids:
+        # Deleted from the cloud on another device: stop syncing; the local profile stays.
+        cloud_transfer.forget(account.workspace_id, profile_id)
+
+    for row in remote:
+        profile_id = row["id"]
+        sync = syncs.get(profile_id)
+        if profile_id in running:
+            continue
+        try:
+            meta = cloud_transfer.remote_meta(account, row)
+        except CloudError:
+            continue  # unreadable copy: shown in the list, never touched automatically
+        same_os = not meta.get("os") or meta["os"] == host_os
+        if profile_id not in local:
+            # New on another device: bring it here. A sync record without the local profile
+            # means the user deleted it on this device, so it stays deleted.
+            if pull and sync is None and same_os:
+                _download(account, row)
+            continue
+        if sync is None:
+            continue  # a local profile never linked to this cloud copy: the user decides
+        dirty = cloud_transfer.is_dirty(sync, local[profile_id])
+        if row["revision"] > sync["revision"]:
+            if dirty:
+                cloud_transfer.record_error(account.workspace_id, profile_id, *CONFLICT)
+            elif not same_os:
+                cloud_transfer.record_error(account.workspace_id, profile_id, *OTHER_OS)
+            elif pull:
+                _download(account, row)
+        elif row["revision"] == sync["revision"] and dirty and _due(profile_id):
+            _upload(account, profile_id)
+
+    _keep_leases(account, _running_ids(), cloud_transfer.tracked(account.workspace_id), cloud_transfer.local_profiles())
+
+
+def _keep_leases(account: Account, running: set[str], syncs: dict[str, Any], local: dict[str, Any]) -> None:
+    now = time.monotonic()
+    with _lock:
+        held = dict(_leases)
+    for profile_id in running & set(syncs):
+        if now - held.get(profile_id, -LEASE_RENEW_SECONDS) < LEASE_RENEW_SECONDS:
+            continue
+        try:
+            cloud_transfer.acquire_lease(account, profile_id)
+        except CloudError as exc:
+            # PROFILE_IN_USE here means another device opened it while this one was offline.
+            cloud_transfer.record_error(account.workspace_id, profile_id, exc.code, exc.message)
+            continue
+        _claimed(profile_id)
+    for profile_id in set(held) - running:
+        sync = syncs.get(profile_id)
+        if sync is not None and profile_id in local and cloud_transfer.is_dirty(sync, local[profile_id]):
+            # Not uploaded yet: keep other devices from opening the older cloud copy. Without
+            # renewal the lease still expires on the server if the upload keeps failing.
+            continue
+        _release(account, profile_id)
+
+
+# ---------------------------------------------------------------------------
+# Background loop
+# ---------------------------------------------------------------------------
+
+
+def run_pass() -> None:
+    """Run one pass if auto sync is on; the loop calls this, and so does "sync now"."""
+    global _next_pull
+    now = time.monotonic()
+    account = _auto_account()
+    if account is None:
+        _next_pull = now + TICK_SECONDS  # checked again on the next tick or wake()
+        return
+    pull = now >= _next_pull
+    try:
+        sync_once(account, pull=pull)
+    except CloudError as exc:
+        _status["last_error"] = {"code": exc.code, "message": exc.message}
+        _next_pull = time.monotonic() + RETRY_SECONDS  # offline: do not hammer the server
+        return
+    finally:
+        _status["last_run_at"] = db.now()
+    if pull:
+        _status["last_error"] = None
+        _next_pull = time.monotonic() + PULL_SECONDS
+
+
+def _next_wait() -> float:
+    now = time.monotonic()
+    with _lock:
+        retries = [at - now for at in _retry_at.values() if at > now]
+    return max(1.0, min([TICK_SECONDS, _next_pull - now, *retries]))
+
+
+def _loop(stop_event: Event) -> None:
+    while not stop_event.is_set():
+        try:
+            run_pass()
+        except Exception as exc:  # noqa: BLE001 - the loop must survive; the failure is shown in the settings card
+            _status["last_error"] = {"code": "AUTOSYNC_FAILED", "message": str(exc)}
+            db.log("cloud.autosync_failed", None, {"error": str(exc)})
+        _wake.wait(_next_wait())
+        _wake.clear()
+
+
+def register_hooks() -> None:
+    if before_launch not in launcher.launch_hooks:
+        launcher.launch_hooks.append(before_launch)
+    if after_session not in launcher.session_end_hooks:
+        launcher.session_end_hooks.append(after_session)
+
+
+def start(stop_event: Event) -> None:
+    """Register the launcher hooks and start the background loop (once per process)."""
+    global _thread
+    register_hooks()
+    if _thread is not None and _thread.is_alive():
+        return
+    _thread = Thread(target=_loop, args=(stop_event,), name="cloud-autosync", daemon=True)
+    _thread.start()

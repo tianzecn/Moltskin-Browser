@@ -102,6 +102,17 @@ class FakeSyncServer:
                 "updated_by": device["name"], "lease": row.get("lease") if row else None,
             }
             return self.ok(self.view(profile_id, self.profiles[(workspace_id, profile_id)], device))
+        if action == "lease":
+            if row is None:
+                return self.error(404, "PROFILE_NOT_FOUND", "云端没有这个环境")
+            if method == "POST":
+                if row.get("lease") and row["lease"] != device["id"] and not body.get("force"):
+                    return self.error(409, "PROFILE_IN_USE", "该环境正在设备「其他电脑」上使用")
+                row["lease"] = device["id"]
+                return self.ok({"expires_at": "2026-12-07T00:10:00+00:00", "revision": row["revision"], "taken_over": None})
+            if row.get("lease") == device["id"]:
+                row["lease"] = None
+            return self.ok({"released": True})
         if method == "DELETE":
             del self.profiles[(workspace_id, profile_id)]
             return self.ok({"deleted": profile_id})
@@ -189,8 +200,11 @@ def forget_locally(profile_id, ext_id="ext_cloudtest1"):
         conn.execute("DELETE FROM extensions WHERE id=?", (ext_id,))
         conn.execute("DELETE FROM proxies")
         conn.execute("DELETE FROM groups")
+        # A new device has no sync record either (a record without the profile means "deleted here").
+        conn.execute("DELETE FROM cloud_profiles WHERE profile_id=?", (profile_id,))
     shutil.rmtree(directory)
-    shutil.rmtree(extensions.addon_dir(ext_id))
+    if extensions.addon_dir(ext_id).exists():
+        shutil.rmtree(extensions.addon_dir(ext_id))
 
 
 def mark_running(profile_id):
@@ -410,3 +424,260 @@ def test_server_address_must_use_https_except_on_this_machine(url, ok):
     else:
         with pytest.raises(cloud_account.CloudError):
             cloud_account.normalize_server(url)
+
+
+# ---------------------------------------------------------------------------
+# Auto sync
+# ---------------------------------------------------------------------------
+
+from moltskin.services.core import cloud_autosync, cloud_transfer, launcher  # noqa: E402
+
+
+@pytest.fixture
+def autosync(client):
+    """Fresh auto-sync state with the launcher hooks registered for the test."""
+    cloud_autosync._leases.clear()
+    cloud_autosync._retry_at.clear()
+    cloud_autosync._next_pull = 0.0
+    cloud_autosync.register_hooks()
+    yield cloud_autosync
+    launcher.launch_hooks.remove(cloud_autosync.before_launch)
+    launcher.session_end_hooks.remove(cloud_autosync.after_session)
+
+
+def account():
+    return cloud_account.current()
+
+
+def set_cookie(profile, value):
+    cookies.write_chromium_cookies(Path(profile["user_data_dir"]), [
+        {"name": "session", "value": value, "domain": ".shop.example", "path": "/", "expires": 4102444800},
+    ], mode="replace")
+
+
+def cookie_values(profile):
+    return [c["value"] for c in cookies.read_chromium_cookies(Path(profile["user_data_dir"]))]
+
+
+def sync_row(profile_id):
+    with db.session() as conn:
+        return conn.execute("SELECT * FROM cloud_profiles WHERE profile_id=?", (profile_id,)).fetchone()
+
+
+def synced_profile(client, name="自动同步号"):
+    profile = create_profile(client, name)
+    set_cookie(profile, "v1")
+    assert client.post(f"/api/v1/cloud/profiles/{profile['id']}/upload").status_code == 200
+    return profile
+
+
+def another_device_uploads(client, profile, value):
+    """Leave the cloud one revision ahead with ``value``, and this device clean at the old revision."""
+    set_cookie(profile, value)
+    assert client.post(f"/api/v1/cloud/profiles/{profile['id']}/upload").status_code == 200
+    set_cookie(profile, "v1")
+    local = cloud_transfer.local_profiles()[profile["id"]]
+    with db.session() as conn:
+        conn.execute("UPDATE cloud_profiles SET revision=revision-1, pending_upload=0, synced_at=?, state_digest=? "
+                     "WHERE profile_id=?",
+                     ("9999-01-01T00:00:00+00:00", cloud_transfer.current_digest(local), profile["id"]))
+
+
+def test_closing_a_synced_profile_uploads_it_and_releases_the_lease(client, server, autosync):
+    register(client)
+    profile = synced_profile(client)
+    untouched = create_profile(client, "没上传过的")
+    mark_running(profile["id"])
+    mark_running(untouched["id"])
+    autosync.sync_once(account())
+    row = server.profiles[(account().workspace_id, profile["id"])]
+    assert row["lease"] is not None  # a running synced profile holds the lease
+
+    set_cookie(profile, "v2")
+    launcher._finish_session(f"ss_{profile['id']}", profile["id"], "stopped")
+    launcher._finish_session(f"ss_{untouched['id']}", untouched["id"], "stopped")
+    assert sync_row(profile["id"])["pending_upload"] == 1 and sync_row(untouched["id"]) is None
+
+    autosync.sync_once(account())
+    assert row is not server.profiles[(account().workspace_id, profile["id"])]
+    row = server.profiles[(account().workspace_id, profile["id"])]
+    assert row["revision"] == 2 and row["lease"] is None
+    assert sync_row(profile["id"])["revision"] == 2 and sync_row(profile["id"])["pending_upload"] == 0
+    assert len([key for key in server.profiles if key[1] == untouched["id"]]) == 0
+
+
+def test_a_settings_edit_is_uploaded_on_the_next_pass(client, server, autosync):
+    register(client)
+    profile = synced_profile(client)
+    autosync.sync_once(account())
+    assert server.profiles[(account().workspace_id, profile["id"])]["revision"] == 1  # nothing changed
+
+    renamed = client.patch(f"/api/v1/profiles/{profile['id']}", json={"name": "改过名字"})
+    assert renamed.status_code == 200, renamed.text
+    autosync.sync_once(account())
+    assert server.profiles[(account().workspace_id, profile["id"])]["revision"] == 2
+
+
+def test_changes_made_while_closed_are_uploaded(client, server, autosync):
+    register(client)
+    profile = synced_profile(client)
+    autosync.sync_once(account())
+    assert server.profiles[(account().workspace_id, profile["id"])]["revision"] == 1
+
+    imported = client.put(f"/api/v1/profiles/{profile['id']}/cookies", json={
+        "cookies": [{"name": "imported", "value": "x", "domain": ".shop.example", "path": "/", "expires": 4102444800}],
+        "mode": "merge",
+    })
+    assert imported.status_code == 200, imported.text
+    assert client.get("/api/v1/cloud/profiles").json()["data"]["items"][0]["state"] == "pending_upload"
+    autosync.sync_once(account())
+    assert server.profiles[(account().workspace_id, profile["id"])]["revision"] == 2
+    autosync.sync_once(account())
+    assert server.profiles[(account().workspace_id, profile["id"])]["revision"] == 2  # nothing more to send
+
+
+def test_launching_downloads_a_newer_revision_first_and_takes_the_lease(client, server, autosync):
+    register(client)
+    profile = synced_profile(client)
+    another_device_uploads(client, profile, "from-other-device")
+    assert cookie_values(profile) == ["v1"]
+
+    autosync.before_launch(profile["id"])
+    assert cookie_values(profile) == ["from-other-device"]
+    assert sync_row(profile["id"])["revision"] == 2
+    assert server.profiles[(account().workspace_id, profile["id"])]["lease"] is not None
+
+
+def test_launching_is_refused_while_another_device_uses_the_profile(client, server, autosync):
+    register(client)
+    profile = synced_profile(client)
+    server.profiles[(account().workspace_id, profile["id"])]["lease"] = "dev_other"
+    with pytest.raises(launcher.LaunchError) as refused:
+        launcher.launch(profile["id"])
+    assert refused.value.code == "PROFILE_IN_USE" and "其他电脑" in refused.value.message
+
+
+def test_changes_on_both_sides_are_a_conflict_and_nothing_is_overwritten(client, server, autosync):
+    register(client)
+    profile = synced_profile(client)
+    another_device_uploads(client, profile, "from-other-device")
+    set_cookie(profile, "local-change")
+    cloud_autosync.after_session(profile["id"])
+
+    autosync.sync_once(account())
+    assert cookie_values(profile) == ["local-change"]
+    assert server.profiles[(account().workspace_id, profile["id"])]["revision"] == 2
+    assert sync_row(profile["id"])["error_code"] == "CLOUD_CONFLICT"
+    listed = client.get("/api/v1/cloud/profiles").json()["data"]["items"]
+    assert listed[0]["state"] == "conflict" and listed[0]["error"]["code"] == "CLOUD_CONFLICT"
+    with pytest.raises(launcher.LaunchError) as refused:
+        autosync.before_launch(profile["id"])
+    assert refused.value.code == "CLOUD_CONFLICT"
+    assert server.profiles[(account().workspace_id, profile["id"])]["lease"] is None
+
+    # Keeping this device's copy resolves it.
+    assert client.post(f"/api/v1/cloud/profiles/{profile['id']}/upload", json={"force": True}).status_code == 200
+    assert sync_row(profile["id"])["error_code"] is None
+
+
+def test_revisions_from_another_os_wait_for_a_manual_download(client, server, autosync, monkeypatch):
+    register(client)
+    other_os = "windows" if cloud_account.host_os() != "windows" else "macos"
+    profile = create_profile(client, "跨系统")
+    set_cookie(profile, "v1")
+    client.post(f"/api/v1/cloud/profiles/{profile['id']}/upload")
+    with monkeypatch.context() as patched:
+        patched.setattr(cloud_account, "host_os", lambda: other_os)
+        another_device_uploads(client, profile, "from-windows")
+
+    autosync.sync_once(account())
+    assert cookie_values(profile) == ["v1"]
+    assert sync_row(profile["id"])["error_code"] == "CLOUD_NEWER_OTHER_OS"
+    with pytest.raises(launcher.LaunchError) as refused:
+        autosync.before_launch(profile["id"])
+    assert refused.value.code == "CLOUD_NEWER_OTHER_OS"
+
+
+def test_new_cloud_profiles_arrive_but_profiles_deleted_here_stay_deleted(client, server, autosync):
+    register(client)
+    profile = synced_profile(client, "另一台电脑上的")
+    forget_locally(profile["id"])  # this installation now looks like a second device
+
+    autosync.sync_once(account())
+    assert client.get(f"/api/v1/profiles/{profile['id']}").status_code == 200
+    assert cookie_values(profile) == ["v1"]
+
+    with db.session() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        directory = recycle.remove_profile_record(conn, profile["id"], True)
+    shutil.rmtree(directory)
+    autosync.sync_once(account())
+    assert client.get(f"/api/v1/profiles/{profile['id']}").status_code == 404
+    assert client.get("/api/v1/cloud/profiles").json()["data"]["items"][0]["state"] == "deleted_locally"
+
+
+def test_a_profile_deleted_from_the_cloud_stops_syncing_and_stays_here(client, server, autosync):
+    register(client)
+    profile = synced_profile(client)
+    del server.profiles[(account().workspace_id, profile["id"])]
+    autosync.sync_once(account())
+    assert sync_row(profile["id"]) is None
+    assert client.get(f"/api/v1/profiles/{profile['id']}").status_code == 200
+
+
+def test_auto_sync_off_still_records_local_changes(client, server, autosync):
+    register(client)
+    profile = synced_profile(client)
+    assert client.put("/api/v1/cloud/settings", json={"auto_sync": False}).json()["data"] == {"auto_sync": False}
+    assert client.get("/api/v1/cloud/account").json()["data"]["auto_sync"] is False
+    assert client.post("/api/v1/cloud/sync-now").json()["error"]["code"] == "AUTO_SYNC_OFF"
+
+    before = len(server.requests)
+    autosync.before_launch(profile["id"])
+    autosync.run_pass()
+    assert len(server.requests) == before
+    autosync.after_session(profile["id"])
+    assert sync_row(profile["id"])["pending_upload"] == 1
+
+
+def test_an_unreachable_server_does_not_block_launching(client, server, autosync, monkeypatch):
+    register(client)
+    profile = synced_profile(client)
+
+    def offline(request):
+        raise httpx.ConnectError("offline", request=request)
+
+    monkeypatch.setattr(cloud_account, "transport", httpx.MockTransport(offline))
+    autosync.before_launch(profile["id"])
+    assert sync_row(profile["id"])["error_code"] == "CLOUD_UNREACHABLE"
+    autosync.run_pass()
+    assert cloud_autosync.status()["last_error"]["code"] == "CLOUD_UNREACHABLE"
+
+
+def test_signing_back_in_keeps_sync_records_but_another_account_drops_them(client, server):
+    register(client)
+    profile = synced_profile(client)
+    client.post("/api/v1/cloud/logout")
+    assert sync_row(profile["id"]) is not None
+    client.post("/api/v1/cloud/login", json={"server_url": SERVER, "email": "ops@example.com", "password": PASSWORD})
+    assert sync_row(profile["id"])["revision"] == 1
+
+    client.post("/api/v1/cloud/logout")
+    server.invites.add("MSK-OTHER0-OTHER0")
+    client.post("/api/v1/cloud/register", json={
+        "server_url": SERVER, "invite_code": "MSK-OTHER0-OTHER0", "email": "second@example.com", "password": PASSWORD,
+    })
+    assert sync_row(profile["id"]) is None
+
+
+def test_old_sync_records_are_migrated(data_dir):
+    db.init_db()
+    with db.session() as conn:
+        conn.execute("DROP TABLE cloud_profiles")
+        conn.execute("CREATE TABLE cloud_profiles (profile_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, synced_at TEXT NOT NULL)")
+        conn.execute("INSERT INTO cloud_profiles VALUES ('pf_old', 3, '2026-01-01')")
+    db.init_db()
+    with db.session() as conn:
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(cloud_profiles)")}
+        account_columns = {row["name"] for row in conn.execute("PRAGMA table_info(cloud_account)")}
+    assert {"workspace_id", "pending_upload", "error_code"} <= columns and "auto_sync" in account_columns

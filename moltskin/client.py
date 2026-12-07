@@ -392,6 +392,13 @@ class MoltskinClient:
     def cloud_logout(self) -> dict[str, Any]:
         return self._request("POST", "/cloud/logout")
 
+    def cloud_set_auto_sync(self, enabled: bool) -> dict[str, Any]:
+        return self._request("PUT", "/cloud/settings", json={"auto_sync": enabled})
+
+    def cloud_sync_now(self) -> dict[str, Any]:
+        """Start an auto-sync pass in the background."""
+        return self._request("POST", "/cloud/sync-now")
+
     def cloud_profiles(self) -> dict[str, Any]:
         return self._request("GET", "/cloud/profiles")
 

@@ -7,9 +7,13 @@ const CLOUD_STATE_LABELS = {
   synced: "已同步",
   cloud_newer: "云端较新",
   local_ahead: "本机版本较新",
+  pending_upload: "待上传",
+  conflict: "有冲突",
   not_downloaded: "未下载到本机",
+  deleted_locally: "本机已删除",
   unreadable: "无法解密",
 };
+const CLOUD_STATE_DOTS = { synced: "ok", cloud_newer: "busy", pending_upload: "busy", conflict: "err", unreadable: "err" };
 const CLOUD_MODE_TEXT = {
   login: { submit: "登录", hint: "登录同一个账号的设备可以互相上传、下载环境。" },
   register: { submit: "注册并登录", hint: "密码至少 8 位，用来解开加密数据。服务器无法替你找回密码，注册后请保存恢复码。" },
@@ -68,6 +72,19 @@ function renderCloudAccount(account) {
     $("cloudUsageFill").style.width = "0%";
     $("cloudUsageText").textContent = account.usage_error || "";
   }
+  renderCloudAuto(account.auto_sync, account.autosync || {});
+}
+
+function renderCloudAuto(enabled, status) {
+  $("cloudAutoSwitch").setAttribute("aria-checked", String(Boolean(enabled)));
+  $("cloudSyncNow").hidden = !enabled;
+  let text = "";
+  if (enabled && status.last_error) text = `同步出错：${status.last_error.message}`;
+  else if (enabled && status.last_run_at) text = `上次检查：${fmtTime(status.last_run_at)}`;
+  const box = $("cloudAutoStatus");
+  box.textContent = text;
+  box.classList.toggle("cloud-error", Boolean(enabled && status.last_error));
+  box.hidden = !text;
 }
 
 async function loadCloudAccount() {
@@ -107,7 +124,8 @@ function cloudRowActions(item) {
     return `<button class="btn small danger" type="button" data-cloud-delete="${esc(item.id)}">删除云端副本</button>`;
   }
   const local = Boolean(item.local_name);
-  const download = item.state === "not_downloaded" ? "下载到本机" : "用云端覆盖本机";
+  const download = item.state === "not_downloaded" ? "下载到本机"
+    : item.state === "deleted_locally" ? "重新下载到本机" : "用云端覆盖本机";
   const primary = item.state === "not_downloaded" || item.state === "cloud_newer";
   const buttons = [
     `<button class="btn small${primary ? " primary" : ""}" type="button" data-cloud-download="${esc(item.id)}">${download}</button>`,
@@ -127,13 +145,14 @@ async function loadCloudList() {
       return;
     }
     box.innerHTML = items.map((item) => {
-      const dot = item.state === "synced" ? "ok" : item.state === "unreadable" ? "err" : item.state === "cloud_newer" ? "busy" : "";
+      const dot = CLOUD_STATE_DOTS[item.state] || "";
       const otherOs = item.os && item.os !== data.host_os
         ? `<span class="cloud-pill warn">${esc(CLOUD_OS_LABELS[item.os] || item.os)}</span>` : "";
       // One text node per part so each one translates on its own.
       const meta = [`第 ${item.revision} 版`, cloudSize(item.size)];
       if (item.updated_by) meta.push(`${item.updated_by} 上传于 ${fmtTime(item.updated_at)}`);
       const inUse = item.in_use_by ? `<div class="km-state err">${esc(item.in_use_by)} 正在使用</div>` : "";
+      const problem = item.error && item.state !== "synced" ? `<div class="cloud-error">${esc(item.error.message)}</div>` : "";
       return `
         <div class="km-row">
           <div class="km-main">
@@ -147,6 +166,7 @@ async function loadCloudList() {
               </div>
               <div class="km-desc">${meta.map((part) => `<span>${esc(part)}</span>`).join(" · ")}</div>
               ${inUse}
+              ${problem}
             </div>
           </div>
           <div class="km-act">${cloudRowActions(item)}</div>
@@ -302,6 +322,31 @@ async function withCloudButton(btn, busyText, work) {
 }
 
 /* ---- settings card events ---- */
+$("cloudAutoSwitch").onclick = async () => {
+  const btn = $("cloudAutoSwitch");
+  const next = btn.getAttribute("aria-checked") !== "true";
+  btn.disabled = true;
+  try {
+    await api("/cloud/settings", { method: "PUT", body: JSON.stringify({ auto_sync: next }) });
+    toast(next ? "已开启自动同步" : "已关闭自动同步");
+    await loadCloudAccount();
+  } catch (err) {
+    toast(err.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+};
+$("cloudSyncNow").onclick = () => withCloudButton($("cloudSyncNow"), "同步中…", async () => {
+  try {
+    await api("/cloud/sync-now", { method: "POST" });
+    // The pass runs in the background; give it a moment before showing the result.
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    await loadCloudAccount();
+    await refresh({ silent: true });
+  } catch (err) {
+    toast(err.message, true);
+  }
+});
 $("cloudModes").onclick = (ev) => {
   const btn = ev.target.closest("[data-cloud-mode]");
   if (btn) setCloudMode(btn.dataset.cloudMode);
@@ -381,9 +426,12 @@ async function loadCloudDetail(id) {
       synced: `云端第 ${item.revision} 版，与本机一致`,
       cloud_newer: `云端有更新的第 ${item.revision} 版`,
       local_ahead: `本机记录的版本比云端新（云端第 ${item.revision} 版）`,
+      pending_upload: `本机有改动还没上传（云端第 ${item.revision} 版）`,
+      conflict: "本机和云端都有新的改动，请选择保留哪一份：上传会覆盖云端，用云端版本覆盖会丢弃本机改动",
       unreadable: "云端副本无法解密，可以重新上传覆盖",
     };
     const parts = [states[item.state] || ""];
+    if (item.error && !["synced", "conflict"].includes(item.state)) parts.push(item.error.message);
     if (item.updated_by && item.state !== "unreadable") parts.push(`${item.updated_by} 上传于 ${fmtTime(item.updated_at)}`);
     if (item.in_use_by) parts.push(`${item.in_use_by} 正在使用`);
     text.innerHTML = parts.map((part) => `<span>${esc(part)}</span>`).join(" · ");

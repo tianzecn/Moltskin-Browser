@@ -207,14 +207,23 @@ CREATE TABLE IF NOT EXISTS cloud_account (
   workspace_id  TEXT NOT NULL,
   device_token  TEXT NOT NULL,
   workspace_key TEXT NOT NULL,
-  signed_in_at  TEXT NOT NULL
+  signed_in_at  TEXT NOT NULL,
+  auto_sync     INTEGER NOT NULL DEFAULT 1 CHECK (auto_sync IN (0,1))
 );
 
--- The cloud revision each local profile was last uploaded or downloaded at.
+-- Profiles this device syncs with a workspace, and the cloud revision they were last
+-- uploaded or downloaded at. A row deliberately outlives the local profile: it tells auto
+-- sync that the profile was deleted on this device, so it is not downloaded again.
 CREATE TABLE IF NOT EXISTS cloud_profiles (
-  profile_id TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
-  revision   INTEGER NOT NULL CHECK (revision >= 1),
-  synced_at  TEXT NOT NULL
+  workspace_id   TEXT NOT NULL,
+  profile_id     TEXT NOT NULL,
+  revision       INTEGER NOT NULL CHECK (revision >= 1),
+  synced_at      TEXT NOT NULL,
+  pending_upload INTEGER NOT NULL DEFAULT 0 CHECK (pending_upload IN (0,1)),
+  state_digest   TEXT,
+  error_code     TEXT,
+  error_message  TEXT,
+  PRIMARY KEY (workspace_id, profile_id)
 );
 
 CREATE TABLE IF NOT EXISTS schedules (
@@ -1308,6 +1317,7 @@ def _migrate_trashed_profiles_to_chromium(conn: sqlite3.Connection) -> None:
 
 def _migrate(conn: sqlite3.Connection) -> None:
     """给旧库补齐后加的列并平滑迁移到纯 Chromium 单内核，保持升级不丢数据。"""
+    _migrate_cloud_sync(conn)
     proxy_columns = {row["name"] for row in conn.execute("PRAGMA table_info(proxies)")}
     for name, ddl in (("latitude", "REAL"), ("longitude", "REAL")):
         if proxy_columns and name not in proxy_columns:
@@ -1608,6 +1618,23 @@ def _migrate(conn: sqlite3.Connection) -> None:
         "UPDATE profiles SET chromium_screen = '2560x1440x24@2' "
         "WHERE chromium_platform LIKE 'macos:%' AND chromium_screen = '2560x1440x24@1.25'"
     )
+
+
+def _migrate_cloud_sync(conn: sqlite3.Connection) -> None:
+    account_columns = {row["name"] for row in conn.execute("PRAGMA table_info(cloud_account)")}
+    if "auto_sync" not in account_columns:
+        conn.execute(
+            "ALTER TABLE cloud_account ADD COLUMN auto_sync INTEGER NOT NULL DEFAULT 1 CHECK (auto_sync IN (0,1))"
+        )
+    sync_columns = {row["name"] for row in conn.execute("PRAGMA table_info(cloud_profiles)")}
+    if "workspace_id" not in sync_columns:
+        # The first build kept one revision per profile without the workspace. Those rows only
+        # record which revision was last synced; dropping them makes the profiles show as
+        # not yet synced again, and nothing in the cloud or on disk is lost.
+        conn.execute("DROP TABLE cloud_profiles")
+        conn.executescript(SCHEMA)  # every statement is IF NOT EXISTS; this recreates only cloud_profiles
+    elif "state_digest" not in sync_columns:
+        conn.execute("ALTER TABLE cloud_profiles ADD COLUMN state_digest TEXT")
 
 
 def get_setting(key: str, default: Any = None) -> Any:

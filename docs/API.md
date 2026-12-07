@@ -325,12 +325,14 @@ returned by `register` is shown once; without it a forgotten password cannot be 
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/cloud/account` | Sign-in state, server, device name and storage usage |
+| GET | `/cloud/account` | Sign-in state, server, device name, storage usage, `auto_sync` and the last auto-sync pass |
 | POST | `/cloud/register` | `{"server_url", "invite_code", "email", "password"}` → account and `recovery_code` |
 | POST | `/cloud/login` | `{"server_url", "email", "password"}` |
 | POST | `/cloud/recover` | `{"server_url", "email", "recovery_code", "new_password"}`; other devices are signed out |
 | POST | `/cloud/logout` | Sign out here; `server_signed_out` is false when the server was unreachable |
-| GET | `/cloud/profiles` | Profiles in the cloud with `state`: `synced`, `cloud_newer`, `not_downloaded`, `unreadable` |
+| PUT | `/cloud/settings` | `{"auto_sync": true}` turns auto sync on or off for this device |
+| POST | `/cloud/sync-now` | Run an auto-sync pass now (in the background); `409 AUTO_SYNC_OFF` when it is off |
+| GET | `/cloud/profiles` | Profiles in the cloud with `state` (see below) and the last auto-sync `error` |
 | POST | `/cloud/profiles/{id}/upload` | Upload this device's copy; `{"force": true}` overwrites a newer cloud revision |
 | POST | `/cloud/profiles/{id}/download` | Create or overwrite the local copy; `{"confirm_cross_os": true}` for another OS |
 | DELETE | `/cloud/profiles/{id}` | Remove the cloud copy; the local profile stays |
@@ -347,6 +349,36 @@ A profile last uploaded from another operating system returns `409
 CROSS_OS_CONFIRM_REQUIRED` until the download is confirmed, because system fonts and
 voices will differ. If the server reports the device as signed out, the local sign-in
 is cleared and requests return `401 CLOUD_SIGNED_OUT`.
+
+`state` in `/cloud/profiles` is one of:
+
+| State | Meaning |
+|---|---|
+| `synced` | Same revision on both sides and no local changes |
+| `pending_upload` | Changed on this device since the last sync |
+| `cloud_newer` | Another device uploaded a newer revision |
+| `conflict` | Both sides changed; upload with `force` or download to choose |
+| `local_ahead` | This device recorded a newer revision than the cloud has |
+| `not_downloaded` | In the cloud, never on this device |
+| `deleted_locally` | Synced before, then deleted on this device; auto sync leaves it deleted |
+| `unreadable` | The cloud copy cannot be decrypted with this account's keys |
+
+### Auto sync
+
+Auto sync is on by default and covers the profiles this device has uploaded or
+downloaded at least once:
+
+- Launching takes the cloud lease. A profile another device is running fails with `409
+  PROFILE_IN_USE`. If the cloud has a newer revision from the same operating system it is
+  downloaded first. A newer revision from another operating system fails with
+  `409 CLOUD_NEWER_OTHER_OS`, and changes on both sides fail with `409 CLOUD_CONFLICT`,
+  until resolved by hand. When the server cannot be reached, the local copy opens.
+- Closing the browser uploads the profile. Settings edits and file changes made while it
+  is closed (cookie imports, state copied from another profile) are uploaded too.
+- Every five minutes the service retries failed uploads and downloads newer revisions,
+  plus profiles another device on the same operating system uploaded for the first time.
+  A profile deleted on this device is not downloaded again, and one deleted from the
+  cloud stops syncing but stays on this device.
 
 ## Backup / restore
 
