@@ -38,6 +38,22 @@ def test_macos_prefers_current_incremental_build_to_legacy_outputs(tmp_path, mon
     assert MacOSPlatform().default_chromium_binary() == out / "Moltskin/Chromium.app"
 
 
+@pytest.mark.parametrize(("machine", "native", "foreign"), [
+    ("arm64", "Moltskin-arm64", "Moltskin-x64"),
+    ("x86_64", "Moltskin-x64", "Moltskin-arm64"),
+])
+def test_macos_prefers_native_architecture_build(tmp_path, monkeypatch, machine, native, foreign):
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.delenv("MOLTSKIN_CHROMIUM_BINARY", raising=False)
+    monkeypatch.setattr(MacOSPlatform, "host_arch", lambda self: machine)
+    out = tmp_path / "chromium-baseline/src/out"
+    for name in (foreign, "Moltskin", native):
+        executable = out / name / "Chromium.app/Contents/MacOS/Chromium"
+        executable.parent.mkdir(parents=True)
+        executable.touch()
+    assert MacOSPlatform().default_chromium_binary() == out / native / "Chromium.app"
+
+
 def test_linux_resolves_plain_executable(tmp_path):
     binary = tmp_path / "chrome"
     binary.touch()

@@ -17,6 +17,7 @@
           "sha256": "2de391a9fbe45a28ccc126bab90faa8c915bd0fa88f7a250bb6d1be2ff96a856",
           "size_mb": 187
         },
+        "macos_x64": { "url": "", "sha256": "", "size_mb": 201 },
         "windows_x64": { "url": "", "sha256": "", "size_mb": 195 },
         "linux_x86_64": { "url": "", "sha256": "", "size_mb": 210 }
       }

@@ -26,7 +26,9 @@ class MacOSPlatform(PosixPlatformAdapter):
         if configured:
             return Path(configured).expanduser()
         out = Path.home() / "chromium-baseline" / "src" / "out"
-        for directory in ("Moltskin", "MoltskinHardwarePrivacy", "MoltskinGraphicsPrivacy", "MoltskinLocation",
+        # chromium/build_macos.py writes one output per architecture; only the host's can run here.
+        native_output = "Moltskin-arm64" if self.host_arch() == "arm64" else "Moltskin-x64"
+        for directory in (native_output, "Moltskin", "MoltskinHardwarePrivacy", "MoltskinGraphicsPrivacy", "MoltskinLocation",
                           "MoltskinMedia", "MoltskinToolbar", "MoltskinPanel"):
             for app_name in ("Moltskin Browser.app", "Chromium.app"):
                 binary = out / directory / app_name

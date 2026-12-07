@@ -1,4 +1,4 @@
-# Baseline for native Linux x86-64 and macOS arm64 builds.
+# Baseline for Linux x86-64 and macOS arm64/x64 builds (build_macos.py appends target_cpu).
 is_debug = false
 symbol_level = 0
 

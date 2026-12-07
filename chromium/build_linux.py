@@ -68,8 +68,12 @@ def check_revision(src, pin):
         raise ValueError(f"{src} is at {head}, expected {pin}. Select a separate checkout for this release.")
 
 
-def build(checkout, *, jobs, install_deps, prepared):
-    pin = json.loads((MODULE / "upstream.json").read_text())
+def load_pin():
+    return json.loads((MODULE / "upstream.json").read_text())
+
+
+def prepare_checkout(checkout, pin, *, prepared, install_deps=False):
+    """Create or reuse the pinned gclient checkout and return its src directory."""
     src = checkout / "src"
     gclient = checkout / ".gclient"
     if not gclient.is_file():
@@ -90,25 +94,40 @@ def build(checkout, *, jobs, install_deps, prepared):
         subprocess.run([str(src / "build/install-build-deps.sh")], cwd=src, check=True)
     if not prepared:
         subprocess.run(["gclient", "runhooks"], cwd=src, check=True)
+    return src
 
-    output = src / OUTPUT
-    output.mkdir(parents=True, exist_ok=True)
-    args = output / "args.gn"
-    settings = (MODULE / "args.gn").read_bytes()
-    if args.exists() and args.read_bytes() != settings:
-        raise ValueError(f"Build settings differ at {args}. Review your local args.gn before rebuilding.")
-    apply_series(src, sorted((MODULE / "patches").glob("*.patch")))
-    if not args.exists():
-        args.write_bytes(settings)
-    subprocess.run(["gn", "gen", str(OUTPUT)], cwd=src, check=True)
-    subprocess.run(["autoninja", "-C", str(OUTPUT), "-j", str(jobs), "chrome"], cwd=src, check=True)
-    binary, version, capabilities = native.probe_capabilities(output / "chrome")
+
+def verify_binary(binary, pin):
+    """Run the built binary and require the pinned version plus every desktop capability."""
+    binary, version, capabilities = native.probe_capabilities(binary)
     if version != pin["version"]:
         raise ValueError(f"{binary} reports {version}, expected {pin['version']}")
     missing = native.DESKTOP_CAPABILITIES - capabilities
     if missing:
         raise ValueError(f"{binary} is missing: {', '.join(sorted(missing))}")
     print(f"Verified Moltskin Chromium {version}\n{binary}", flush=True)
+
+
+def compile_chrome(src, output, settings, *, jobs):
+    """Patch the tree, write args.gn for ``output`` (relative to src) and build the chrome target."""
+    out_dir = src / output
+    out_dir.mkdir(parents=True, exist_ok=True)
+    args = out_dir / "args.gn"
+    if args.exists() and args.read_bytes() != settings:
+        raise ValueError(f"Build settings differ at {args}. Review your local args.gn before rebuilding.")
+    apply_series(src, sorted((MODULE / "patches").glob("*.patch")))
+    if not args.exists():
+        args.write_bytes(settings)
+    subprocess.run(["gn", "gen", str(output)], cwd=src, check=True)
+    subprocess.run(["autoninja", "-C", str(output), "-j", str(jobs), "chrome"], cwd=src, check=True)
+    return out_dir
+
+
+def build(checkout, *, jobs, install_deps, prepared):
+    pin = load_pin()
+    src = prepare_checkout(checkout, pin, prepared=prepared, install_deps=install_deps)
+    out_dir = compile_chrome(src, OUTPUT, (MODULE / "args.gn").read_bytes(), jobs=jobs)
+    verify_binary(out_dir / "chrome", pin)
 
 
 def main():

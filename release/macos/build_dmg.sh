@@ -38,7 +38,10 @@ fi
 # 1. Resolve patched Chromium .app bundle
 CHROMIUM="${MOLTSKIN_CHROMIUM_BINARY:-}"
 if [[ -z "$CHROMIUM" ]]; then
+  # build_macos.py writes one output directory per architecture.
+  GN_ARCH="$([[ "$ARCH" == "x86_64" ]] && echo x64 || echo arm64)"
   for cand in \
+    "$HOME/chromium-baseline/src/out/Moltskin-${GN_ARCH}/Chromium.app" \
     "$HOME/chromium-baseline/src/out/Moltskin/Chromium.app" \
     "$HOME/chromium-baseline/src/out/MoltskinHardwarePrivacy/Chromium.app" \
     "$HOME/chromium-baseline/src/out/Default/Chromium.app" \

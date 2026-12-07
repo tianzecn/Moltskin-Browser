@@ -36,6 +36,7 @@ done
 VERSION="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' "$ROOT/moltskin/__init__.py")"
 TAG="v${VERSION}"
 ARCH="$(uname -m)"
+ARCH_LABEL="$([[ "$ARCH" == "x86_64" ]] && echo Intel || echo "Apple Silicon")"
 DMG_PATH="$ROOT/dist/Moltskin-${VERSION}-macOS-${ARCH}.dmg"
 SHA_PATH="${DMG_PATH}.sha256"
 APP_CHROMIUM="$ROOT/dist/Moltskin.app/Contents/Resources/Moltskin Browser.app/Contents/MacOS/Chromium"
@@ -92,7 +93,7 @@ trap 'rm -f "$NOTES_FILE"' EXIT
 cat > "$NOTES_FILE" <<EOF
 ## Moltskin ${TAG} (Chromium ${CHROMIUM_VER})
 
-- **macOS Apple Silicon (\`${ARCH}\`) Installer**: \`$(basename "$DMG_PATH")\` (Developer ID signed, Apple notarized & stapled, \`spctl --assess\` accepted)
+- **macOS ${ARCH_LABEL} (\`${ARCH}\`) Installer**: \`$(basename "$DMG_PATH")\` (Developer ID signed, Apple notarized & stapled, \`spctl --assess\` accepted)
 - **SHA-256**: \`$(awk '{print $1}' "$SHA_PATH")\`
 - **Attached Raw Evidence**: \`build-manifest.json\`, \`acceptance-report.md\`, \`$(basename "$EVIDENCE_TAR")\` (contains \`junit.xml\`, \`pytest.log\`, \`build-manifest.json\`, and JSON/Markdown reports)
 
@@ -106,7 +107,14 @@ if gh release view "$TAG" >/dev/null 2>&1; then
     "$DMG_PATH" "$SHA_PATH" "$EVIDENCE_TAR" \
     "$EVIDENCE_DIR/build-manifest.json" "$EVIDENCE_DIR/acceptance-report.md" \
     --clobber
-  gh release edit "$TAG" --notes-file "$NOTES_FILE"
+  # arm64 and x86_64 publish to the same tag from their own Macs. Append this
+  # architecture's notes once and never replace the other architecture's section.
+  EXISTING_NOTES="$(gh release view "$TAG" --json body -q .body)"
+  if ! grep -qF "$(basename "$DMG_PATH")" <<<"$EXISTING_NOTES"; then
+    { printf '%s\n\n' "$EXISTING_NOTES"; cat "$NOTES_FILE"; } > "$NOTES_FILE.merged"
+    gh release edit "$TAG" --notes-file "$NOTES_FILE.merged"
+    rm -f "$NOTES_FILE.merged"
+  fi
 else
   # shellcheck disable=SC2086
   gh release create "$TAG" \

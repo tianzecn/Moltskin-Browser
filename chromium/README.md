@@ -144,7 +144,7 @@ python3 chromium/verify_upstream.py
 
 ## 首次检出与构建
 
-Linux 首批目标为 Ubuntu x86-64（至少 100 GB 空闲磁盘）；macOS 首批目标为 Apple Silicon，需要 Xcode、macOS SDK 和空间充足的 APFS 卷。按对应平台的指南安装 Git、Python 3 和 `depot_tools`，确保终端能找到 `gclient`、`gn` 和 `autoninja`。[Linux 构建指南](https://chromium.googlesource.com/chromium/src/+/main/docs/linux/build_instructions.md) · [macOS 构建指南](https://chromium.googlesource.com/chromium/src/+/main/docs/mac_build_instructions.md)
+Linux 首批目标为 Ubuntu x86-64（至少 100 GB 空闲磁盘）；macOS 支持 Apple Silicon（arm64）与 Intel（x64），需要 Xcode、macOS SDK 和空间充足的 APFS 卷。按对应平台的指南安装 Git、Python 3 和 `depot_tools`，确保终端能找到 `gclient`、`gn` 和 `autoninja`。[Linux 构建指南](https://chromium.googlesource.com/chromium/src/+/main/docs/linux/build_instructions.md) · [macOS 构建指南](https://chromium.googlesource.com/chromium/src/+/main/docs/mac_build_instructions.md)
 
 ### Linux x86-64 产品内核
 
@@ -156,6 +156,18 @@ python3 chromium/build_linux.py "$checkout" --install-deps --jobs 4
 ```
 
 输出为 `$checkout/src/out/MoltskinLocation/chrome`。网络传输中断时可重跑原命令。若依赖同步和 hooks 已完成，可用 `python3 chromium/build_linux.py "$checkout" --prepared --jobs 4` 接续编译。遇到本地修改冲突时会报错，已经完整应用的补丁可直接复用。
+
+### macOS arm64 / x64 产品内核
+
+在 Moltskin 仓库根目录执行。同一份检出可以分别编译两种架构，产物各自放在 `out/Moltskin-arm64` 与 `out/Moltskin-x64`，`args.gn` 在共用配置后追加对应的 `target_cpu`。`--arch` 默认取本机架构。
+
+```sh
+checkout="$HOME/chromium-baseline"
+python3 chromium/build_macos.py "$checkout" --arch x64 --jobs 24
+python3 chromium/build_macos.py "$checkout" --arch arm64 --prepared --jobs 24
+```
+
+编译本机架构时，脚本会运行产物，核对完整版本号和全部 Moltskin 能力；交叉编译的另一架构无法在本机运行，只检查 Mach-O 架构，需要拿到对应架构的 Mac 上再用 `native.probe_capabilities` 或 `run_native_acceptance.py` 验收。加上 `--package dist/kernels` 会同时生成控制台「Chromium 内核」可安装的 `moltskin-kernel-<版本>-macos-<arm64|x64>.tar.gz` 与 `.sha256`，对应 `kernels_catalog.json` 中的 `macos_arm64` / `macos_x64` 下载项。
 
 ### 从另一台电脑打开 Linux 窗口
 
