@@ -612,8 +612,8 @@ def _locate_selector_js(
 """
 
 
-def list_pages(profile_dir: str | Path) -> list[dict[str, Any]]:
-    with CDPBrowserSession(profile_dir) as cdp:
+def list_pages(profile_dir: str | Path, timeout: float = 30.0) -> list[dict[str, Any]]:
+    with CDPBrowserSession(profile_dir, timeout=timeout) as cdp:
         return cdp.page_targets()
 
 

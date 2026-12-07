@@ -282,19 +282,39 @@ when the manifest has none.
 
 ## Environment sync
 
-Copy cookies + localStorage + IndexedDB from one profile to another. Both
-profiles must be stopped.
+Overwrite other profiles with selected parts of one profile.
+
+| Part | What is copied | Needs both profiles stopped |
+|---|---|---|
+| `cookies` | Cookie database and the portable cookie snapshot | Yes |
+| `storage` | LocalStorage, SessionStorage, IndexedDB and extension data | Yes |
+| `bookmarks` | `Default/Bookmarks` | Yes |
+| `extensions` | The list of mounted extensions | Target only |
+| `startup` | `startup_page` and `startup_urls` | Target only |
 
 | Method | Path | Description |
 |---|---|---|
 | GET | `/profiles/{id}/state-size` | Cookie and storage size |
-| POST | `/profiles/{id}/sync-from/{source_id}?parts=cookies,storage` | Overwrite target state |
+| POST | `/profiles/{source_id}/sync-to` | Overwrite many targets, one result per target |
+| POST | `/profiles/{id}/sync-from/{source_id}?parts=cookies,storage` | Overwrite one target |
+
+`sync-to` takes `{"target_ids": [...], "parts": [...]}` with up to 500 targets.
+A running or busy target is skipped with its own error, and the others still sync.
+Unknown parts, an empty list, or the source among the targets return `422`.
+While a sync runs, the profiles involved refuse to launch with `PROFILE_BUSY`.
 
 ```bash
-curl -X POST .../profiles/pf_b/sync-from/pf_a?parts=cookies,storage \
-  -H "Authorization: Bearer $TOKEN"
-# -> {"data": {"parts": ["cookies", "storage"], "cookies": 12, "storage": true, "bytes": 39090710}}
+curl -X POST .../profiles/pf_a/sync-to -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"target_ids": ["pf_b", "pf_c"], "parts": ["extensions", "bookmarks"]}'
+# -> {"data": {"parts": ["bookmarks", "extensions"], "succeeded": 1, "failed": 1, "results": [
+#      {"id": "pf_b", "ok": true, "bookmarks": true, "extensions": 2, ...},
+#      {"id": "pf_c", "ok": false, "code": "PROFILE_RUNNING", "message": "...", "status": 409}]}}
 ```
+
+`POST /profiles/{id}/duplicate` accepts an optional `{"parts": [...]}` with the same
+part names to copy data into the new profile. Without it, the copy starts with an
+empty browser directory and no extensions. If copying fails, the new profile is removed.
 
 ## Backup / restore
 

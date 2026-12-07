@@ -49,6 +49,7 @@ from . import (
     scheduler,
     selftest,
     social_accounts,
+    state_sync,
     updater,
     vault as secret_vault,
     workbench_location,
@@ -1422,9 +1423,50 @@ def delete_profile(profile_id: str, delete_data: bool = False):
     return {"data": {"id": profile_id, "deleted": True}}
 
 
+class DuplicateRequest(BaseModel):
+    # Data to copy into the new profile in addition to its configuration; see state_sync.SYNC_PARTS.
+    parts: list[str] = Field(default_factory=list)
+
+
 @app.post("/api/v1/profiles/{profile_id}/duplicate")
-def duplicate_profile(profile_id: str):
+def duplicate_profile(profile_id: str, payload: DuplicateRequest | None = None):
+    parts: list[str] = []
+    if payload is not None and payload.parts:
+        try:
+            parts = state_sync.parse_parts(payload.parts)
+        except state_sync.StateSyncError as exc:
+            raise HTTPException(exc.status, detail={"code": exc.code, "message": exc.message}) from exc
     new_profile_id = new_id("pf")
+    reserved = [new_profile_id] + ([profile_id] if state_sync.needs_stopped_source(parts) else [])
+    try:
+        with launcher.reserve_profiles_for_data(reserved):
+            created = _create_duplicate(profile_id, new_profile_id)
+            if parts:
+                _copy_duplicate_data(profile_id, new_profile_id, parts)
+    except launcher.LaunchError as exc:
+        raise HTTPException(exc.status, detail={"code": exc.code, "message": exc.message}) from exc
+    db.log("profile.duplicate", new_profile_id, {"from": profile_id, "parts": parts})
+    return {"data": created}
+
+
+def _copy_duplicate_data(profile_id: str, new_profile_id: str, parts: list[str]) -> None:
+    """Copy data into a fresh duplicate, removing the duplicate again if the copy fails."""
+    try:
+        state_sync.sync_pair(profile_id, new_profile_id, parts)
+    except (state_sync.StateSyncError, cookie_store.CookieImportError, OSError) as exc:
+        with db.session() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            directory = recycle.remove_profile_record(conn, new_profile_id, True)
+        if directory is not None:
+            shutil.rmtree(directory, ignore_errors=True)
+        if isinstance(exc, state_sync.StateSyncError):
+            raise HTTPException(exc.status, detail={"code": exc.code, "message": exc.message}) from exc
+        if isinstance(exc, cookie_store.CookieImportError):
+            raise
+        raise HTTPException(500, detail={"code": "COPY_FAILED", "message": f"复制环境数据失败：{exc}"}) from exc
+
+
+def _create_duplicate(profile_id: str, new_profile_id: str) -> dict:
     user_data_dir = config.PROFILES_DIR / new_profile_id
     ts = db.now()
     with ExitStack() as cleanup:
@@ -1456,8 +1498,7 @@ def duplicate_profile(profile_id: str):
             user_data_dir.mkdir(mode=0o700)
             cleanup.callback(user_data_dir.rmdir)
         cleanup.pop_all()
-    db.log("profile.duplicate", new_profile_id, {"from": profile_id})
-    return {"data": serialize_profile(get_profile_row(new_profile_id))}
+    return serialize_profile(get_profile_row(new_profile_id))
 
 
 @app.post("/api/v1/profiles/batch")

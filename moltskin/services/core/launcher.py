@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -9,7 +11,7 @@ import re
 import signal
 import subprocess
 import sys
-from threading import Thread
+from threading import Lock, Thread
 import time
 
 from platforms import current as host_platform
@@ -21,6 +23,10 @@ from .secret_store import decrypt
 
 ACTIVE_STATES = ("starting", "running", "stopping")
 _active_bridges: dict[str, ProxyBridge] = {}
+# Profiles whose browser files are being copied. Guarded by _data_operation_lock and only
+# changed inside a BEGIN IMMEDIATE transaction, the same one launch() uses to reserve.
+_data_operation_ids: set[str] = set()
+_data_operation_lock = Lock()
 
 
 def _close_bridge(session_id: str) -> None:
@@ -63,6 +69,35 @@ def _active_session(conn, profile_id: str):
         "ORDER BY started_at DESC LIMIT 1",
         (profile_id, *ACTIVE_STATES),
     ).fetchone()
+
+
+@contextmanager
+def reserve_profiles_for_data(profile_ids: Iterable[str]) -> Iterator[None]:
+    """Keep stopped profiles from launching while their browser files are read or rewritten.
+
+    The check and the reservation happen inside BEGIN IMMEDIATE, which launch() also holds
+    while it publishes a session, so a launch either sees the reservation or has already
+    published an active session that this check rejects. IDs without a profile row yet
+    (a copy being created) are reserved too.
+    """
+    ids = set(profile_ids)
+    with db.session() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        for profile_id in sorted(ids):
+            row = conn.execute("SELECT * FROM profiles WHERE id=?", (profile_id,)).fetchone()
+            if row is None:
+                continue
+            if _active_session(conn, profile_id) or chromium.chromium_owns_directory(_chromium_directory(row)):
+                raise LaunchError("PROFILE_RUNNING", f"请先关闭环境「{row['name']}」")
+        with _data_operation_lock:
+            if ids & _data_operation_ids:
+                raise LaunchError("PROFILE_BUSY", "环境正在同步数据，请稍后重试")
+            _data_operation_ids.update(ids)
+    try:
+        yield
+    finally:
+        with _data_operation_lock:
+            _data_operation_ids.difference_update(ids)
 
 
 def _finish_session(
@@ -536,6 +571,11 @@ def launch(profile_id: str, actor: str = "local", *, background: bool = False) -
         if _active_session(conn, profile_id):
             _close_bridge(session_id)
             raise LaunchError("PROFILE_LOCKED", "该环境正在启动或运行")
+        with _data_operation_lock:
+            syncing_data = profile_id in _data_operation_ids
+        if syncing_data:
+            _close_bridge(session_id)
+            raise LaunchError("PROFILE_BUSY", "该环境正在同步数据，请稍后再启动")
         launch_fields = (
             "engine", "chromium_version", "local_fonts", "media_capture", "geolocation",
             "geolocation_latitude", "geolocation_longitude", "geolocation_accuracy", "webrtc_policy",

@@ -184,7 +184,8 @@ def capture_open_tabs(profile_dir: Path) -> list[dict[str, str]]:
     tabs: list[dict[str, str]] = []
     try:
         pages = cdp.list_pages(profile_dir, timeout=1.8)
-    except Exception:  # noqa: BLE001
+    except (cdp.CDPError, OSError):
+        # An unreachable debugging port must not block hibernation; the tabs are simply not saved.
         return []
     seen_urls: set[str] = set()
     for p in pages:

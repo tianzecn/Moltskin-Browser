@@ -250,8 +250,9 @@ class MoltskinClient:
         """Permanently delete a recycled profile and its local browser data."""
         return self._request("DELETE", f"/trash/profiles/{profile_id}")
 
-    def duplicate_profile(self, profile_id: str) -> dict[str, Any]:
-        return self._request("POST", f"/profiles/{profile_id}/duplicate")
+    def duplicate_profile(self, profile_id: str, parts: list[str] | None = None) -> dict[str, Any]:
+        """Copy a profile's configuration, plus the listed sync parts (e.g. ``["extensions", "bookmarks"]``)."""
+        return self._request("POST", f"/profiles/{profile_id}/duplicate", json={"parts": parts or []})
 
     def reset_fingerprint(self, profile_id: str, os_family: str = "auto") -> dict[str, Any]:
         """New coherent Chromium fingerprint preset, cookies kept. The profile must be stopped."""
@@ -347,6 +348,12 @@ class MoltskinClient:
     ) -> dict[str, Any]:
         return self._request(
             "POST", f"/profiles/{profile_id}/sync-from/{source_id}", params={"parts": parts}
+        )
+
+    def sync_state_to(self, source_id: str, target_ids: list[str], parts: list[str]) -> dict[str, Any]:
+        """Overwrite many targets with the source's parts; each target reports its own result."""
+        return self._request(
+            "POST", f"/profiles/{source_id}/sync-to", json={"target_ids": target_ids, "parts": parts}
         )
 
     def download_backup(self, include_profiles: bool = False) -> bytes:

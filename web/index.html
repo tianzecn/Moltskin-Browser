@@ -2885,6 +2885,10 @@ input[type="checkbox"] { width: 14px; height: 14px; accent-color: var(--accent);
 .ext-assign-row .seq { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 11px; color: #64748b; flex: none; }
 .ext-assign-row .nm { font-weight: 560; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ext-assign-row .grp { margin-inline-start: auto; font-size: 11px; color: var(--muted); background: #f4f5f7; padding: 1px 6px; border-radius: 4px; flex: none; }
+.ext-assign-row:has(input:disabled) { cursor: default; opacity: .55; }
+.state-sync-parts { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.state-sync-parts label { display: flex; align-items: center; gap: 6px; font-size: 12.5px; cursor: pointer; }
+.state-sync-warn { margin: 8px 0 0; font-size: 12px; line-height: 1.55; color: var(--warn); }
 
 /* schedules — studio automation ledger & quick templates */
 .sch-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
@@ -8422,6 +8426,36 @@ svg.brand-ico { width: 12px; height: 12px; fill: currentColor; stroke: none; fle
   </div>
 </dialog>
 
+<!-- 环境之间同步 -->
+<dialog class="mask" id="stateSyncMask" aria-labelledby="stateSyncTitle">
+  <div class="modal" style="width:min(560px, 96vw)">
+    <div class="head"><span id="stateSyncTitle">同步到其他环境</span><button class="x" data-close="stateSyncMask" aria-label="关闭"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="body single">
+      <div class="field">
+        <label>同步内容</label>
+        <div class="state-sync-parts" id="stateSyncParts">
+          <label><input type="checkbox" value="extensions" checked> 扩展</label>
+          <label><input type="checkbox" value="bookmarks" checked> 书签</label>
+          <label><input type="checkbox" value="startup"> 启动页与启动网址</label>
+          <label><input type="checkbox" value="storage"> 本地存储与扩展数据</label>
+          <label><input type="checkbox" value="cookies"> Cookie（登录态）</label>
+        </div>
+        <p class="state-sync-warn" id="stateSyncWarn" hidden>Cookie 和本地存储会让多个环境登录同一个账号，平台可能据此把这些环境关联起来。</p>
+      </div>
+      <div class="field" style="margin-top:12px">
+        <label>目标环境（所选内容会被覆盖，不可撤销）</label>
+        <div class="ext-assign-bar" id="stateSyncGroupBar"></div>
+        <div class="ext-assign-list" id="stateSyncList"></div>
+      </div>
+    </div>
+    <div class="foot">
+      <span class="muted" id="stateSyncCount" style="margin-right:auto;font-size:12px">已选 0 个环境</span>
+      <button class="btn" data-close="stateSyncMask">取消</button>
+      <button class="btn danger" id="stateSyncOk">覆盖同步</button>
+    </div>
+  </div>
+</dialog>
+
 <!-- 新建 / 编辑定制化定时任务 -->
 <dialog class="mask" id="scheduleMask" aria-labelledby="scheduleModalTitle">
   <div class="modal" style="width:min(650px, 96vw);max-height:90vh;display:flex;flex-direction:column">
@@ -8688,9 +8722,9 @@ svg.brand-ico { width: 12px; height: 12px; fill: currentColor; stroke: none; fle
 
       <section class="section">
         <h3>环境同步<button class="btn small" id="stateSizeRefresh">刷新</button></h3>
-        <p class="hint">把另一个同内核环境的 Cookie、LocalStorage、IndexedDB 覆盖到当前环境（两个环境都要先关闭）。</p>
+        <p class="hint">把当前环境的扩展、书签、启动网址或登录态覆盖到其他环境。同步书签或登录态时，两个环境都要先关闭。</p>
         <div class="field-row">
-          <button class="btn small" id="syncStateBtn">从其他环境同步</button>
+          <button class="btn small" id="syncStateBtn">同步到其他环境</button>
         </div>
         <div class="hint" id="stateSize" style="margin-top:6px">统计中…</div>
       </section>
@@ -10699,8 +10733,19 @@ async function stopProfile(id) {
   }
 }
 async function duplicateProfile(id) {
+  const choice = await askChoose({
+    title: "复制环境",
+    label: "除配置与指纹外，还要复制哪些内容",
+    options: [
+      { value: "", label: "只复制配置" },
+      { value: "extensions,bookmarks", label: "配置 + 扩展 + 书签" },
+      { value: "extensions,bookmarks,storage,cookies", label: "全部（含登录态，两个环境会登录同一账号）" },
+    ],
+  });
+  if (!choice) return;
+  const parts = choice.value ? choice.value.split(",") : [];
   try {
-    const data = await api(`/profiles/${id}/duplicate`, { method: "POST" });
+    const data = await api(`/profiles/${id}/duplicate`, { method: "POST", body: JSON.stringify({ parts }) });
     toast(`已复制：${data.name}`);
     await refresh();
   } catch (err) { toast(err.message, true); }
@@ -14330,38 +14375,88 @@ async function loadStateSize(id) {
 
 $("stateSizeRefresh").onclick = () => detailId && loadStateSize(detailId);
 
-$("syncStateBtn").onclick = async () => {
+const STATE_SYNC_FILE_PARTS = ["cookies", "storage", "bookmarks"];
+function stateSyncParts() {
+  return [...$("stateSyncParts").querySelectorAll("input:checked")].map((cb) => cb.value);
+}
+function refreshStateSyncForm() {
+  const parts = stateSyncParts();
+  const total = $("stateSyncList").querySelectorAll("input:enabled").length;
+  const count = $("stateSyncList").querySelectorAll("input:checked").length;
+  $("stateSyncCount").textContent = `已选 ${count} / ${total} 个环境`;
+  $("stateSyncWarn").hidden = !parts.some((part) => part === "cookies" || part === "storage");
+  $("stateSyncOk").disabled = !count || !parts.length;
+}
+
+$("syncStateBtn").onclick = () => {
   if (!detailId) return;
-  const others = state.profiles.filter((p) => p.id !== detailId);
+  const source = state.profiles.find((p) => p.id === detailId);
+  const others = state.profiles
+    .filter((p) => p.id !== detailId)
+    .sort((a, b) => profileSeq(a.id) - profileSeq(b.id));
   if (!others.length) return toast("没有其他环境可同步", true);
-  const source = await askChoose({
-    title: "同步登录态",
-    label: "源环境（会覆盖当前环境的 Cookie 与本地存储）",
-    options: others.map((p) => ({ value: p.id, label: `${p.name} · ${p.group?.name || "未分组"}` })),
-  });
-  if (!source || !source.value) return;
-  const parts = await askChoose({
-    title: "同步范围",
-    label: "选择要同步的内容",
-    options: [
-      { value: "cookies,storage", label: "全部（Cookie + localStorage / IndexedDB）" },
-      { value: "cookies", label: "只同步 Cookie" },
-      { value: "storage", label: "只同步 localStorage / IndexedDB" },
-    ],
-  });
-  if (!parts) return;
-  const ok = await askConfirm({
-    title: "确认覆盖",
-    text: "当前环境对应数据会被源环境覆盖，操作不可撤销。",
-    okText: "覆盖同步", danger: true,
-  });
-  if (!ok) return;
+  $("stateSyncTitle").textContent = `同步到其他环境 · ${source?.name || ""}`;
+  $("stateSyncGroupBar").innerHTML = `
+    <button type="button" class="btn small" data-sync-sel="all">全选</button>
+    <button type="button" class="btn small" data-sync-sel="none">清空</button>
+    ${(state.groups || []).map((g) => `<button type="button" class="btn small ghost" data-sync-grp="${esc(g.id)}">+ ${esc(g.name)}</button>`).join("")}
+  `;
+  $("stateSyncList").innerHTML = others.map((p) => {
+    const running = p.status === "running";
+    return `
+    <label class="ext-assign-row">
+      <input type="checkbox" data-sync-pid="${esc(p.id)}" data-grp-id="${esc(p.group?.id || "")}" ${running ? "disabled" : ""}>
+      <span class="seq">#${profileSeq(p.id)}</span>
+      <span class="nm">${esc(p.name)}</span>
+      ${running ? `<span class="muted" style="font-size:11px;flex:none">运行中，请先关闭</span>` : ""}
+      <span class="grp">${esc(p.group?.name || "未归组")}</span>
+    </label>`;
+  }).join("");
+  refreshStateSyncForm();
+  openModal("stateSyncMask");
+};
+$("stateSyncParts").onchange = refreshStateSyncForm;
+$("stateSyncList").onchange = refreshStateSyncForm;
+$("stateSyncGroupBar").onclick = (ev) => {
+  const selBtn = ev.target.closest("[data-sync-sel]");
+  const grpBtn = ev.target.closest("[data-sync-grp]");
+  const boxes = selBtn
+    ? $("stateSyncList").querySelectorAll("input:enabled")
+    : grpBtn ? $("stateSyncList").querySelectorAll(`input:enabled[data-grp-id="${CSS.escape(grpBtn.dataset.syncGrp)}"]`) : [];
+  const check = !selBtn || selBtn.dataset.syncSel === "all";
+  boxes.forEach((cb) => { cb.checked = check; });
+  refreshStateSyncForm();
+};
+$("stateSyncOk").onclick = async () => {
+  if (!detailId) return;
+  const parts = stateSyncParts();
+  const targetIds = [...$("stateSyncList").querySelectorAll("input:checked")].map((cb) => cb.dataset.syncPid);
+  if (!parts.length || !targetIds.length) return;
+  const btn = $("stateSyncOk");
+  btn.disabled = true;
   try {
-    const result = await api(`/profiles/${detailId}/sync-from/${source.value}?parts=${encodeURIComponent(parts.value)}`, { method: "POST" });
-    toast(`已同步 ${result.cookies} 条 Cookie${result.storage ? " 与本地存储" : ""}`);
-    await loadStateSize(detailId);
-    await loadCookieSummary(detailId);
-  } catch (err) { toast(err.message, true); }
+    const result = await api(`/profiles/${detailId}/sync-to`, {
+      method: "POST",
+      body: JSON.stringify({ target_ids: targetIds, parts }),
+    });
+    closeModal("stateSyncMask");
+    const failed = result.results.filter((item) => !item.ok);
+    if (failed.length) {
+      const names = failed.slice(0, 3).map((item) => {
+        const p = state.profiles.find((x) => x.id === item.id);
+        return `${p?.name || item.id}（${item.message}）`;
+      }).join("、");
+      toast(`已同步 ${result.succeeded} 个环境，${failed.length} 个失败：${names}${failed.length > 3 ? " 等" : ""}`, true);
+    } else {
+      toast(`已同步到 ${result.succeeded} 个环境`);
+    }
+    if (parts.some((part) => STATE_SYNC_FILE_PARTS.includes(part))) await loadStateSize(detailId);
+    await refresh();
+  } catch (err) {
+    toast(err.message, true);
+  } finally {
+    btn.disabled = false;
+  }
 };
 
 /* ---------------- Cookie ---------------- */

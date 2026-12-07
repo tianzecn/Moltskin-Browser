@@ -7,12 +7,32 @@ import shutil
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
-from ..core import backup as backup_store, config, db, state_sync
+from ..core import backup as backup_store, db, launcher, state_sync
 from .common import get_profile_basic
 
 router = APIRouter(tags=["backup-sync"])
+
+
+class SyncToRequest(BaseModel):
+    target_ids: list[str] = Field(min_length=1, max_length=500)
+    parts: list[str] = Field(min_length=1)
+
+
+def _parts_or_422(raw) -> list[str]:
+    try:
+        return state_sync.parse_parts(raw)
+    except state_sync.StateSyncError as exc:
+        raise HTTPException(exc.status, detail={"code": exc.code, "message": exc.message}) from exc
+
+
+def _run_sync(source_id: str, target_ids: list[str], parts: list[str]) -> list[dict]:
+    try:
+        return state_sync.sync_profiles(source_id, target_ids, parts)
+    except (state_sync.StateSyncError, launcher.LaunchError) as exc:
+        raise HTTPException(exc.status, detail={"code": exc.code, "message": exc.message}) from exc
 
 
 @router.get("/api/v1/profiles/{profile_id}/state-size")
@@ -23,25 +43,34 @@ def profile_state_size(profile_id: str):
 
 @router.post("/api/v1/profiles/{profile_id}/sync-from/{source_id}")
 def sync_profile_state(profile_id: str, source_id: str, parts: str = "cookies,storage"):
-    """把源环境的 Cookie / LocalStorage / IndexedDB 覆盖到目标环境（两个都要先关闭）。"""
-    target = get_profile_basic(profile_id)
-    source = get_profile_basic(source_id)
+    """把源环境的所选内容覆盖到目标环境（复制文件时两个环境都要先关闭）。"""
     if profile_id == source_id:
         raise HTTPException(422, detail={"code": "SAME_PROFILE", "message": "不能从自己同步"})
-    for row, label in ((target, "目标"), (source, "源")):
-        if row["status"] == "running":
-            raise HTTPException(
-                409,
-                detail={"code": "PROFILE_RUNNING", "message": f"请先关闭{label}环境「{row['name']}」"},
-            )
-    wanted = [part.strip() for part in (parts or "").split(",") if part.strip()]
-    if not wanted:
-        wanted = ["cookies"]
-    target_dir = str(config.stored_profile_directory(target["id"], target["user_data_dir"]))
-    source_dir = str(config.stored_profile_directory(source["id"], source["user_data_dir"]))
-    result = state_sync.sync(target_dir, source_dir, wanted, engine="chromium")
-    db.log("profile.sync", profile_id, {"from": source_id, **result})
-    return {"data": result}
+    get_profile_basic(profile_id)
+    wanted = _parts_or_422(parts.split(","))
+    result = _run_sync(source_id, [profile_id], wanted)[0]
+    if not result["ok"]:
+        raise HTTPException(result["status"], detail={"code": result["code"], "message": result["message"]})
+    return {"data": {key: value for key, value in result.items() if key not in ("id", "ok")}}
+
+
+@router.post("/api/v1/profiles/{source_id}/sync-to")
+def sync_profile_to_targets(source_id: str, payload: SyncToRequest):
+    """把一个环境的所选内容覆盖到多个环境，逐个返回结果；运行中的目标会被跳过。"""
+    get_profile_basic(source_id)
+    wanted = _parts_or_422(payload.parts)
+    target_ids = list(dict.fromkeys(payload.target_ids))
+    if source_id in target_ids:
+        raise HTTPException(422, detail={"code": "SAME_PROFILE", "message": "目标环境不能包含源环境"})
+    results = _run_sync(source_id, target_ids, wanted)
+    return {
+        "data": {
+            "parts": wanted,
+            "succeeded": sum(1 for item in results if item["ok"]),
+            "failed": sum(1 for item in results if not item["ok"]),
+            "results": results,
+        }
+    }
 
 
 @router.get("/api/v1/backup")
