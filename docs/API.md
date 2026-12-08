@@ -538,7 +538,7 @@ Pass the entire export to the importer to preserve its format version. A Chromiu
 For Chromium, set `proxy_id` on profile creation or patch a stopped profile. An explicit `null` restores the system network. Entries from `GET /api/v1/proxies` with `chromium_compatible: true` have a supported protocol, a valid endpoint and no stored credentials. While a Chromium profile has the proxy assigned, deleting that proxy returns HTTP 409. This also covers profiles in the recycle bin.
 Legacy unversioned files remain compatible. An unsupported version returns HTTP 422 before any profiles are created.
 
-The file contains configuration such as the browser engine, group, tags, headless setting, Camoufox preset, Chromium font, media and location policies, and proxy metadata. Proxy passwords and site login data are excluded. Import returns `created`, `renamed` and `skipped`. Each skipped entry identifies its original input row (starting at 1) and the reason.
+The file contains configuration such as the browser engine, group, modules (`module` / `modules`), tags, headless setting, Camoufox preset, Chromium font, media and location policies, and proxy metadata. Proxy passwords and site login data are excluded. Modules are optional in the file: for an entry without `module` or `modules` (written by an earlier release) the modules are guessed from its name and group, as for profiles created before modules existed. Unknown module keys skip that entry. Import returns `created`, `renamed` and `skipped`. Each skipped entry identifies its original input row (starting at 1) and the reason.
 
 ## Settings and logs
 

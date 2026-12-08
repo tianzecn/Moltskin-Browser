@@ -52,6 +52,8 @@ def settings() -> dict:
         "chromium_webgl": config.CHROMIUM_WEBGL_PRESETS[0],
         "chromium_canvas_noise": True,
         "chromium_audio_noise": True,
+        "module": "social,scraper",
+        "modules": ["social", "scraper"],
     }
 
 
@@ -106,6 +108,37 @@ def test_all_settings_survive_duplicate_export_and_import(api):
     profiles = api.get("/api/v1/profiles").raise_for_status().json()["data"]["items"]
     restored = next(profile for profile in profiles if profile["name"] == "contract restored")
     assert_settings(restored, expected)
+
+
+def test_import_keeps_modules_only_when_the_file_names_them(api):
+    from moltskin.services.routers import system_settings
+
+    created = api.post("/api/v1/profiles", json={"name": "module source", "modules": ["ecommerce"]})
+    assert created.status_code == 201, created.text
+    profile_id = created.json()["data"]["id"]
+    item = api.get("/api/v1/export/profiles").raise_for_status().json()["profiles"][0]
+    assert (item["module"], item["modules"]) == ("ecommerce", ["ecommerce"])
+
+    # A file written before modules were exported leaves an existing profile's modules alone.
+    older = {key: value for key, value in item.items() if key not in ("module", "modules")}
+    system_settings._update_import_profile(profile_id, system_settings._read_import_profile(older))
+    assert api.get(f"/api/v1/profiles/{profile_id}").json()["data"]["modules"] == ["ecommerce"]
+
+    system_settings._update_import_profile(
+        profile_id, system_settings._read_import_profile({**item, "modules": ["social", "ai_web"]}))
+    assert api.get(f"/api/v1/profiles/{profile_id}").json()["data"]["modules"] == ["social", "ai_web"]
+
+    api.post("/api/v1/import/profiles", json={"version": 17, "profiles": [
+        {**older, "name": "AI 防封稳定窗"},
+    ]}).raise_for_status()
+    profiles = api.get("/api/v1/profiles").raise_for_status().json()["data"]["items"]
+    assert next(p for p in profiles if p["name"] == "AI 防封稳定窗")["modules"] == ["ai_web"]
+
+    result = api.post("/api/v1/import/profiles", json={"version": 17, "profiles": [
+        {**item, "name": "bad module", "module": "", "modules": ["shopping"]},
+    ]}).raise_for_status().json()["data"]
+    assert result["created"] == 0
+    assert "shopping" in result["skipped"][0]["reason"]
 
 
 def test_profile_migration_adds_current_columns_and_upgrades_checks(api):

@@ -344,9 +344,22 @@ def test_starter_groups_and_social_profiles_seed_once_and_respect_user_deletion(
             "电商 · 独立防关联店铺",
             "采集 · 轮转号池",
         ]
+        modules = {
+            r["id"]: r["module"]
+            for r in conn.execute(
+                "SELECT p.id, COALESCE(pm.module, '') AS module FROM profiles p "
+                "LEFT JOIN profile_modules pm ON pm.profile_id = p.id"
+            )
+        }
+        # 10 social accounts, 6 AI web windows, 4 e-commerce store templates and one collection window.
+        assert sorted(modules.values()) == sorted(
+            ["social"] * 10 + ["ai_web"] * 6 + ["ecommerce"] * 4 + ["scraper"]
+        )
+        assert modules["pf_default_scraper"] == "scraper"
         prof_rows = conn.execute(
             "SELECT p.id, p.name, p.social_platform, p.startup_page, p.startup_urls, p.user_data_dir, g.name AS group_name "
-            "FROM profiles p LEFT JOIN groups g ON g.id = p.group_id ORDER BY p.id ASC"
+            "FROM profiles p LEFT JOIN groups g ON g.id = p.group_id "
+            "WHERE p.id LIKE 'pf_starter_soc_%' ORDER BY p.id ASC"
         ).fetchall()
         assert len(prof_rows) == 10
         assert [r["social_platform"] for r in prof_rows] == [
@@ -364,14 +377,14 @@ def test_starter_groups_and_social_profiles_seed_once_and_respect_user_deletion(
             assert Path(r["user_data_dir"]).is_dir()
 
         conn.execute("DELETE FROM groups WHERE id='grp_preset_scraper_pool'")
-        conn.execute("DELETE FROM profiles WHERE id='pf_starter_soc_10'")
+        conn.execute("DELETE FROM profiles WHERE id IN ('pf_starter_soc_10', 'pf_starter_ai_01', 'pf_default_scraper')")
 
-    # Re-running init_db must NOT resurrect a starter group or starter social window deleted by the user
+    # Re-running init_db must NOT resurrect a starter group or starter window deleted by the user
     db.init_db()
     with db.session() as conn:
         names_after = [r["name"] for r in conn.execute("SELECT name FROM groups ORDER BY sort_order").fetchall()]
         assert "采集 · 轮转号池" not in names_after
         assert len(names_after) == 4
         profs_after = [r["id"] for r in conn.execute("SELECT id FROM profiles ORDER BY id ASC").fetchall()]
-        assert "pf_starter_soc_10" not in profs_after
-        assert len(profs_after) == 9
+        assert {"pf_starter_soc_10", "pf_starter_ai_01", "pf_default_scraper"}.isdisjoint(profs_after)
+        assert len(profs_after) == 18

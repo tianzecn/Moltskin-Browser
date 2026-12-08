@@ -360,7 +360,8 @@ def test_upload_then_download_on_a_new_device_restores_the_whole_profile(client,
         "username": "user1", "password": "proxy-secret",
     }).json()["data"]
     profile = create_profile(client, "美区主号", group_id=group["id"], proxy_id=proxy["id"],
-                             startup_page="custom", startup_urls=["https://www.tiktok.com/"])
+                             startup_page="custom", startup_urls=["https://www.tiktok.com/"],
+                             modules=["social", "ecommerce"])
     seed_browser_state(profile)
     add_extension(profile["id"])
 
@@ -383,6 +384,7 @@ def test_upload_then_download_on_a_new_device_restores_the_whole_profile(client,
     restored = client.get(f"/api/v1/profiles/{profile['id']}").json()["data"]
     assert restored["name"] == "美区主号" and restored["group"]["name"] == "TikTok 美区"
     assert restored["startup_urls"] == ["https://www.tiktok.com/"]
+    assert restored["modules"] == ["social", "ecommerce"]
     base = Path(restored["user_data_dir"])
     assert b"Seller Central Bookmark" in (base / "Default" / "Bookmarks").read_bytes()
     assert (base / "Default" / "Local Storage" / "leveldb" / "000003.log").read_bytes() == b"local-storage-secret"
@@ -703,6 +705,21 @@ def test_a_settings_edit_is_uploaded_on_the_next_pass(client, server, autosync):
     assert renamed.status_code == 200, renamed.text
     autosync.sync_once(account())
     assert server.profiles[(account().personal_workspace_id, profile["id"])]["revision"] == 2
+
+
+def test_a_module_change_is_uploaded_on_the_next_pass(client, server, autosync):
+    register(client)
+    profile = synced_profile(client)
+    autosync.sync_once(account())
+
+    moved = client.post("/api/v1/profiles/batch", json={"action": "module", "ids": [profile["id"]], "modules": ["ai_web"]})
+    assert moved.status_code == 200, moved.text
+    autosync.sync_once(account())
+    assert sync_row(profile["id"])["revision"] == 2
+    autosync.sync_once(account())  # setting the same modules again is not a change
+    client.post("/api/v1/profiles/batch", json={"action": "module", "ids": [profile["id"]], "modules": ["ai_web"]})
+    autosync.sync_once(account())
+    assert sync_row(profile["id"])["revision"] == 2
 
 
 def test_a_vault_entry_edited_for_a_synced_profile_is_uploaded(client, server, autosync):

@@ -469,11 +469,16 @@ def _normalize_modules(modules: list[str] | None = None, module: str | None = No
 
 
 def _set_profile_module(conn: sqlite3.Connection, profile_id: str, module: str) -> None:
+    """Set a profile's modules; a change counts as a settings edit, so account sync uploads it."""
+    current = conn.execute("SELECT module FROM profile_modules WHERE profile_id=?", (profile_id,)).fetchone()
+    if current is not None and current["module"] == module:
+        return
     conn.execute(
         "INSERT INTO profile_modules(profile_id, module) VALUES (?, ?) "
         "ON CONFLICT(profile_id) DO UPDATE SET module=excluded.module",
         (profile_id, module),
     )
+    conn.execute("UPDATE profiles SET updated_at=? WHERE id=?", (db.now(), profile_id))
 
 
 def get_profile_row(profile_id: str) -> sqlite3.Row:

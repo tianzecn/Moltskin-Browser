@@ -106,10 +106,12 @@ def profile_export_items(ids: list[str] | None = None) -> list[dict[str, Any]]:
     """Profiles in the export format (without proxy passwords), in creation order."""
     query = """
         SELECT p.*, g.name AS group_name, px.name AS proxy_name,
-               px.protocol, px.host, px.port, px.username
+               px.protocol, px.host, px.port, px.username,
+               COALESCE(pm.module, '') AS module_key
         FROM profiles p
         LEFT JOIN groups g ON g.id = p.group_id
         LEFT JOIN proxies px ON px.id = p.proxy_id
+        LEFT JOIN profile_modules pm ON pm.profile_id = p.id
     """
     params: tuple[Any, ...] = ()
     if ids is not None:
@@ -167,6 +169,8 @@ def profile_export_items(ids: list[str] | None = None) -> list[dict[str, Any]]:
                 "startup_urls": json.loads(row["startup_urls"] or "[]"),
                 "block_images": bool(row["block_images"]),
                 "group": row["group_name"],
+                "module": db.format_profile_modules(row["module_key"]),
+                "modules": db.parse_profile_modules(row["module_key"]),
                 "tags": json.loads(row["tags"] or "[]"),
                 "remark": row["remark"],
                 "os": row["os"],
@@ -265,7 +269,20 @@ def _read_import_profile(raw: Any):
     if "os" in item.model_fields_set and item.os != "native":
         raise ValueError("Chromium 使用本机操作系统")
     item.os = "native"
+    _import_module(item)
     return item
+
+
+def _import_module(item: Any) -> str | None:
+    """The modules an imported profile names; None for files from before modules were exported.
+
+    Raises ValueError for unknown module keys.
+    """
+    if item.modules is not None:
+        return db.format_profile_modules(item.modules)
+    if "module" in item.model_fields_set:
+        return db.format_profile_modules(item.module)
+    return None
 
 
 def _import_refs(
@@ -382,6 +399,11 @@ def _store_import_profile(item: Any, profile_id: str | None = None, *, proxy_pas
                 f"INSERT INTO profiles({', '.join(values)}) VALUES ({', '.join('?' for _ in values)})",
                 tuple(values.values()),
             )
+            module = _import_module(item)
+            if module is not None:
+                _main._set_profile_module(conn, profile_id, module)
+            else:
+                db.ensure_profile_modules(conn)  # guessed from the name and group, as for older profiles
             user_data_dir.mkdir(mode=0o700)
             cleanup.callback(user_data_dir.rmdir)
         cleanup.pop_all()
@@ -389,7 +411,12 @@ def _store_import_profile(item: Any, profile_id: str | None = None, *, proxy_pas
 
 
 def _update_import_profile(profile_id: str, item: Any, *, proxy_password: bool = False) -> str:
-    """Overwrite an existing profile's configuration with an imported one; returns its name."""
+    """Overwrite an existing profile's configuration with an imported one; returns its name.
+
+    Modules are kept when the imported profile does not name any (written before they were exported).
+    """
+    from ..core import main as _main
+
     ts = db.now()
     with db.session() as conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -403,6 +430,9 @@ def _update_import_profile(profile_id: str, item: Any, *, proxy_password: bool =
             f"UPDATE profiles SET {', '.join(f'{column}=?' for column in values)} WHERE id=?",
             (*values.values(), profile_id),
         )
+        module = _import_module(item)
+        if module is not None:
+            _main._set_profile_module(conn, profile_id, module)
     return name
 
 
