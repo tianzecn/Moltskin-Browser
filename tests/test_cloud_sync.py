@@ -12,6 +12,7 @@ from pathlib import Path
 import secrets
 import shutil
 import tarfile
+import time
 
 import httpx
 import pytest
@@ -795,6 +796,69 @@ def test_revisions_from_another_os_wait_for_a_manual_download(client, server, au
     with pytest.raises(launcher.LaunchError) as refused:
         autosync.before_launch(profile["id"])
     assert refused.value.code == "CLOUD_NEWER_OTHER_OS"
+
+
+def test_revisions_from_a_newer_version_wait_for_an_upgrade_without_downloading(client, server, autosync, monkeypatch):
+    register(client)
+    profile = synced_profile(client, "新版本上传")
+    fresh = create_profile(client, "新版本新建")
+    with monkeypatch.context() as patched:
+        patched.setattr(cloud_snapshot, "FORMAT", 2)
+        another_device_uploads(client, profile, "from-a-newer-version")
+        assert client.post(f"/api/v1/cloud/profiles/{fresh['id']}/upload").status_code == 200
+    forget_locally(fresh["id"])
+    monkeypatch.setattr(cloud_transfer, "_download_sealed", lambda *args, **kwargs: pytest.fail("downloaded"))
+
+    autosync.sync_once(account())
+    assert cookie_values(profile) == ["v1"]
+    assert sync_row(profile["id"])["error_code"] == "CLIENT_TOO_OLD"
+    states = {item["id"]: item["state"] for item in client.get("/api/v1/cloud/profiles").json()["data"]["items"]}
+    assert states == {profile["id"]: "needs_upgrade", fresh["id"]: "needs_upgrade"}
+    refused = client.post(f"/api/v1/cloud/profiles/{profile['id']}/download")
+    assert refused.status_code == 409 and refused.json()["error"]["code"] == "CLIENT_TOO_OLD"
+    with pytest.raises(launcher.LaunchError) as blocked:
+        autosync.before_launch(profile["id"])
+    assert blocked.value.code == "CLOUD_NEEDS_UPGRADE"
+
+
+def test_a_snapshot_in_a_newer_format_is_refused_before_its_unknown_files(tmp_path):
+    source = tmp_path / "newer.tgz"
+    source.write_bytes(_tar({
+        "profile.json": json.dumps({"format": 2, "profile": {}, "extensions": []}).encode(),
+        "data/Default/Something New": b"x",
+    }))
+    with pytest.raises(cloud_snapshot.SnapshotTooNew):
+        cloud_snapshot.unpack(source, tmp_path / "out")
+
+
+def test_a_newer_version_still_reads_snapshots_in_earlier_formats(client, server, tmp_path, monkeypatch):
+    register(client)
+    profile = create_profile(client, "旧格式")
+    archive = tmp_path / "older.tgz"
+    with archive.open("wb") as out:
+        cloud_snapshot.pack(profile["id"], Path(profile["user_data_dir"]), {"name": "旧格式"}, "macos", out)
+    monkeypatch.setattr(cloud_snapshot, "FORMAT", cloud_snapshot.FORMAT + 1)
+    assert cloud_snapshot.unpack(archive, tmp_path / "out").profile == {"name": "旧格式"}
+
+
+def test_after_an_upgrade_a_digest_from_the_old_version_is_not_mistaken_for_a_change(client, server, autosync):
+    register(client)
+    untouched, edited = synced_profile(client, "升级后未改动"), synced_profile(client, "升级后改过")
+    for profile in (untouched, edited):
+        another_device_uploads(client, profile, "from-another-device")
+        # What an older Moltskin recorded: a bare digest over a different set of files.
+        with db.session() as conn:
+            conn.execute("UPDATE cloud_profiles SET state_digest=?, synced_at=? WHERE profile_id=?",
+                         ("ab" * 32, db.now(), profile["id"]))
+    time.sleep(0.02)
+    set_cookie(edited, "changed-after-the-last-sync")
+
+    autosync.sync_once(account())
+
+    assert cookie_values(untouched) == ["from-another-device"]
+    assert sync_row(untouched["id"])["state_digest"].startswith(f"{cloud_snapshot.DIGEST_VERSION}:")
+    assert cookie_values(edited) == ["changed-after-the-last-sync"]
+    assert sync_row(edited["id"])["error_code"] == "CLOUD_CONFLICT"
 
 
 def test_new_cloud_profiles_arrive_but_profiles_deleted_here_stay_deleted(client, server, autosync):

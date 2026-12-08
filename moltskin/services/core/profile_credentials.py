@@ -111,3 +111,11 @@ def digest_lines(profile_id: str) -> list[str]:
             "SELECT id, updated_at FROM vault_items WHERE profile_id=? ORDER BY id", (profile_id,)
         ).fetchall()
     return [f"vault\0{row['id']}\0{row['updated_at']}" for row in rows]
+
+
+def last_change(profile_id: str) -> str:
+    """When a vault entry bound to the profile was last edited ("" when it has none)."""
+    with db.session() as conn:
+        vault._ensure_table(conn)
+        row = conn.execute("SELECT MAX(updated_at) AS at FROM vault_items WHERE profile_id=?", (profile_id,)).fetchone()
+    return row["at"] or ""

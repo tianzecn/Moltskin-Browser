@@ -365,6 +365,18 @@ CROSS_OS_CONFIRM_REQUIRED` until the download is confirmed, because system fonts
 voices will differ. If the server reports the device as signed out, the local sign-in
 is cleared and requests return `401 CLOUD_SIGNED_OUT`.
 
+Snapshots carry a format number (in the manifest and in the encrypted listing metadata).
+A revision written in a newer format than this version reads is listed as
+`needs_upgrade` and its download returns `409 CLIENT_TOO_OLD` without fetching the data;
+upgrading Moltskin, or uploading this device's copy with `force`, resolves it. Snapshots
+from every earlier version of the sync feature are still read.
+
+Each device also records a fingerprint of the profile's files at the last sync to notice
+changes made while the browser was closed. The fingerprint is versioned: one recorded by
+an older version (for example right after an upgrade) is checked against file
+modification times instead, so upgrading does not turn every synced profile into a local
+change or a newer cloud revision into a conflict.
+
 `state` in `/cloud/profiles` is one of:
 
 | State | Meaning |
@@ -377,6 +389,7 @@ is cleared and requests return `401 CLOUD_SIGNED_OUT`.
 | `not_downloaded` | In the cloud, never on this device |
 | `deleted_locally` | Synced before, then deleted on this device; auto sync leaves it deleted |
 | `unreadable` | The cloud copy cannot be decrypted with this account's keys |
+| `needs_upgrade` | The cloud revision was written by a newer Moltskin in a format this version cannot read |
 
 ### Teams
 
@@ -438,7 +451,8 @@ downloaded at least once:
 - Launching takes the cloud lease. A profile another device is running fails with `409
   PROFILE_IN_USE`. If the cloud has a newer revision from the same operating system it is
   downloaded first. A newer revision from another operating system fails with
-  `409 CLOUD_NEWER_OTHER_OS`, and changes on both sides fail with `409 CLOUD_CONFLICT`,
+  `409 CLOUD_NEWER_OTHER_OS`, a revision in a newer snapshot format with
+  `409 CLOUD_NEEDS_UPGRADE`, and changes on both sides with `409 CLOUD_CONFLICT`,
   until resolved by hand. When the server cannot be reached, the local copy opens.
 - Closing the browser uploads the profile. Settings edits and file changes made while it
   is closed (cookie imports, state copied from another profile) are uploaded too.

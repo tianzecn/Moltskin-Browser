@@ -13,8 +13,11 @@ const CLOUD_STATE_LABELS = {
   not_downloaded: "未下载到本机",
   deleted_locally: "本机已删除",
   unreadable: "无法解密",
+  needs_upgrade: "需要升级 Moltskin",
 };
-const CLOUD_STATE_DOTS = { synced: "ok", cloud_newer: "busy", pending_upload: "busy", conflict: "err", unreadable: "err" };
+const CLOUD_STATE_DOTS = {
+  synced: "ok", cloud_newer: "busy", pending_upload: "busy", conflict: "err", unreadable: "err", needs_upgrade: "err",
+};
 const CLOUD_MODE_TEXT = {
   login: { submit: "登录", hint: "登录同一个账号的设备可以互相上传、下载环境。" },
   register: { submit: "注册并登录", hint: "密码至少 8 位，用来解开加密数据。服务器无法替你找回密码，注册后请保存恢复码。" },
@@ -145,6 +148,13 @@ function cloudRowActions(item, ws) {
     return canDelete ? `<button class="btn small danger" type="button" data-cloud-delete="${id}">删除云端副本</button>` : "";
   }
   const local = Boolean(item.local_name);
+  if (item.state === "needs_upgrade") {
+    // This version cannot read the cloud revision; only replacing it with the local copy is possible.
+    const buttons = [];
+    if (local) buttons.push(`<button class="btn small" type="button" data-cloud-upload="${id}">上传</button>`);
+    if (canDelete) buttons.push(`<button class="btn small danger" type="button" data-cloud-delete="${id}">删除</button>`);
+    return buttons.join("");
+  }
   const download = item.state === "not_downloaded" ? "下载到本机"
     : item.state === "deleted_locally" ? "重新下载到本机" : "用云端覆盖本机";
   const primary = item.state === "not_downloaded" || item.state === "cloud_newer";
@@ -164,7 +174,7 @@ function cloudItemRow(item, ws, hostOs) {
   const meta = [`第 ${item.revision} 版`, cloudSize(item.size)];
   if (item.updated_by) meta.push(`${item.updated_by} 上传于 ${fmtTime(item.updated_at)}`);
   const inUse = item.in_use_by ? `<div class="km-state err">${esc(item.in_use_by)} 正在使用</div>` : "";
-  const problem = item.error && item.state !== "synced" ? `<div class="cloud-error">${esc(item.error.message)}</div>` : "";
+  const problem = item.error && !["synced", "needs_upgrade"].includes(item.state) ? `<div class="cloud-error">${esc(item.error.message)}</div>` : "";
   return `
     <div class="km-row" data-ws="${esc(ws.id)}">
       <div class="km-main">
@@ -717,9 +727,10 @@ async function loadCloudDetail(id) {
       pending_upload: `本机有改动还没上传（云端第 ${item.revision} 版）`,
       conflict: "本机和云端都有新的改动，请选择保留哪一份：上传会覆盖云端，用云端版本覆盖会丢弃本机改动",
       unreadable: "云端副本无法解密，可以重新上传覆盖",
+      needs_upgrade: `云端第 ${item.revision} 版由更新版本的 Moltskin 上传，请升级 Moltskin 后再下载`,
     };
     const parts = [states[item.state] || ""];
-    if (item.error && !["synced", "conflict"].includes(item.state)) parts.push(item.error.message);
+    if (item.error && !["synced", "conflict", "needs_upgrade"].includes(item.state)) parts.push(item.error.message);
     if (item.updated_by && item.state !== "unreadable") parts.push(`${item.updated_by} 上传于 ${fmtTime(item.updated_at)}`);
     if (item.in_use_by) parts.push(`${item.in_use_by} 正在使用`);
     if (ws?.role === "use_only") parts.push("仅使用：可以打开浏览器并自动填入账号密码，登录状态会同步回团队；不能查看密码，也不能修改设置、导出 Cookie、复制或删除");
@@ -729,7 +740,7 @@ async function loadCloudDetail(id) {
       html.unshift(`<span>团队</span> <span data-no-i18n>${esc(ws.name)}</span> · <span>${esc(CLOUD_ROLE_LABELS[ws.role] || ws.role)}</span>`);
     }
     text.innerHTML = html.join(" · ");
-    download.hidden = item.state === "unreadable";
+    download.hidden = ["unreadable", "needs_upgrade"].includes(item.state);
   } catch (err) {
     if (request !== cloudDetailRequest || detailId !== id) return;
     if (err.code === "CLOUD_SIGNED_OUT") {

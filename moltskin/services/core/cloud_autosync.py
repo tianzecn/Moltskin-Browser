@@ -11,6 +11,8 @@ Only profiles this device already syncs (uploaded or downloaded once) take part:
 
 A revision uploaded from another operating system is never applied automatically: fonts,
 voices and other system traits would change, so the user confirms that download by hand.
+A revision in a snapshot format this version cannot read waits until Moltskin is upgraded;
+it is not downloaded just to find that out.
 Changes on both sides are a conflict the user resolves by choosing which copy to keep.
 
 Each workspace the account belongs to (personal space, teams) is reconciled on its own.
@@ -40,6 +42,7 @@ LAUNCH_TIMEOUT = httpx.Timeout(8.0, connect=4.0)
 
 CONFLICT = ("CLOUD_CONFLICT", "本机和云端都有新的改动，请选择保留哪一份")
 OTHER_OS = ("CLOUD_NEWER_OTHER_OS", "云端有在其他操作系统上更新的版本，需要手动确认下载")
+NEEDS_UPGRADE = ("CLIENT_TOO_OLD", "云端有更新版本的 Moltskin 上传的版本，请升级后再同步")
 
 _lock = Lock()
 _leases: dict[str, tuple[str, float]] = {}  # profile_id -> (workspace_id, monotonic time last claimed)
@@ -156,6 +159,13 @@ def before_launch(profile_id: str) -> None:
         cloud_transfer.download(account, ws, profile_id, actor="autosync")
     except CloudError as exc:
         _release(account, profile_id)
+        if exc.code == "CLIENT_TOO_OLD":
+            cloud_transfer.record_error(workspace_id, profile_id, *NEEDS_UPGRADE)
+            raise launcher.LaunchError(
+                "CLOUD_NEEDS_UPGRADE",
+                "云端有更新版本的 Moltskin 上传的版本，请先升级 Moltskin，或在设置的账号同步里上传本机版本覆盖云端",
+                409,
+            ) from exc
         if exc.code == "CROSS_OS_CONFIRM_REQUIRED":
             cloud_transfer.record_error(workspace_id, profile_id, *OTHER_OS)
             raise launcher.LaunchError(
@@ -305,20 +315,24 @@ def _sync_workspace(account: Account, ws: Workspace, *, pull: bool, transfer: bo
         except CloudError:
             continue  # unreadable copy: shown in the list, never touched automatically
         same_os = not meta.get("os") or meta["os"] == host_os
+        readable = not cloud_transfer.needs_newer_client(meta)  # otherwise listed as needing an upgrade
         if profile_id not in local:
             # New on another device: bring it here. A sync record without the local profile
             # means the user deleted it on this device, so it stays deleted.
-            if pull and sync is None and same_os:
+            if pull and sync is None and same_os and readable:
                 _download(account, ws, row)
             continue
         if sync is None:
             previous = released.get(profile_id)
-            if pull and same_os and previous is not None and not cloud_transfer.is_dirty(previous, local[profile_id]):
+            if (pull and same_os and readable and previous is not None
+                    and not cloud_transfer.is_dirty(previous, local[profile_id])):
                 _download(account, ws, row)  # moved into this team on another device
             continue  # otherwise a local profile never linked to this cloud copy: the user decides
         dirty = cloud_transfer.is_dirty(sync, local[profile_id])
         if row["revision"] > sync["revision"]:
-            if dirty:
+            if not readable:
+                cloud_transfer.record_error(ws.id, profile_id, *NEEDS_UPGRADE)
+            elif dirty:
                 cloud_transfer.record_error(ws.id, profile_id, *CONFLICT)
             elif not same_os:
                 cloud_transfer.record_error(ws.id, profile_id, *OTHER_OS)

@@ -19,11 +19,19 @@ A snapshot is a gzip tar with:
     The unpacked extensions assigned to the profile.
 
 The whole snapshot is encrypted on this device before upload (see ``sync_crypto``).
+
+``FORMAT`` is written to the manifest and to the encrypted listing metadata. Bump it when a
+snapshot gains content an older version would reject or silently drop: a version that meets
+a newer format then says so before downloading (from the metadata) or before extracting
+anything else (the manifest is the first member), instead of failing on an unknown file.
+Additions every reader since the last bump handles (optional members, manifest keys) keep it.
+Every earlier format must stay readable.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 import hashlib
 import io
 import json
@@ -38,6 +46,7 @@ from . import backup, config, cookies, db, extensions, open_tabs, profile_creden
 from .state_sync import SQLITE_SIDECARS
 
 FORMAT = 1
+DIGEST_VERSION = 2
 MANIFEST = "profile.json"
 COOKIES = "cookies.json"
 CREDENTIALS = "credentials.json"
@@ -69,6 +78,29 @@ NOT_PORTABLE = frozenset((
 
 class SnapshotError(ValueError):
     """The snapshot is malformed, too large, or contains paths outside what a snapshot may hold."""
+
+
+class SnapshotTooNew(SnapshotError):
+    """Written by a newer Moltskin in a format this version cannot read."""
+
+
+TOO_NEW_MESSAGE = "这个环境由更新版本的 Moltskin 上传，请升级 Moltskin 后再下载"
+
+
+def too_new(value: Any) -> bool:
+    """Whether a snapshot format (from the manifest or the listing metadata) is newer than this version reads."""
+    return isinstance(value, int) and not isinstance(value, bool) and value > FORMAT
+
+
+def _check_format(manifest: Any) -> None:
+    if not isinstance(manifest, dict):
+        raise SnapshotError("快照中的环境配置格式不正确")
+    value = manifest.get("format")
+    if too_new(value):
+        raise SnapshotTooNew(TOO_NEW_MESSAGE)
+    # Every earlier format stays readable, so a device that upgrades first keeps syncing.
+    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+        raise SnapshotError("快照格式版本不受支持")
 
 
 def _portable_files(profile_dir: Path) -> list[tuple[Path, str]]:
@@ -107,15 +139,22 @@ def _profile_extensions(profile_id: str) -> list[dict[str, Any]]:
     return [dict(row) for row in rows]
 
 
+def _digest_files(profile_dir: Path) -> dict[str, Path]:
+    files = dict((rel, path) for path, rel in backup.iter_chromium_state_files(profile_dir))
+    files.update((rel, path) for path, rel in _extra_files(profile_dir))
+    return files
+
+
 def state_digest(profile_id: str, profile_dir: Path) -> str:
     """Fingerprint of everything a snapshot is built from (file sizes and times, extensions, vault).
 
     Comparing it with the one taken at the last sync tells whether the profile changed while
     its browser was closed, e.g. by a cookie import or copying state from another profile.
+    It starts with ``DIGEST_VERSION``; bump that whenever what the digest covers changes, so
+    a digest recorded by another version is never mistaken for a local change.
     """
     digest = hashlib.sha256()
-    files = dict((rel, path) for path, rel in backup.iter_chromium_state_files(profile_dir))
-    files.update((rel, path) for path, rel in _extra_files(profile_dir))
+    files = _digest_files(profile_dir)
     for rel in sorted(files):
         try:
             stat = files[rel].stat()
@@ -126,7 +165,28 @@ def state_digest(profile_id: str, profile_dir: Path) -> str:
         digest.update(f"ext\0{ext['id']}\0{ext['version']}\0{ext['enabled']}\n".encode())
     for line in profile_credentials.digest_lines(profile_id):
         digest.update(f"{line}\n".encode())
-    return digest.hexdigest()
+    return f"{DIGEST_VERSION}:{digest.hexdigest()}"
+
+
+def same_digest_version(recorded: str, current: str) -> bool:
+    """Whether two digests cover the same things (older versions wrote a bare hex digest)."""
+    return recorded.partition(":")[0] == current.partition(":")[0] and ":" in recorded
+
+
+def changed_since(profile_id: str, profile_dir: Path, since: str) -> bool:
+    """Whether a file a snapshot is built from, or a bound vault entry, was modified after ``since``.
+
+    Coarser than the digest (deleted files and extension assignments go unnoticed); it is
+    only used for a digest recorded by an older version, which cannot be compared.
+    """
+    cutoff = datetime.fromisoformat(since).timestamp()
+    for path in _digest_files(profile_dir).values():
+        try:
+            if path.stat().st_mtime > cutoff:
+                return True
+        except FileNotFoundError:
+            continue  # removed while walking
+    return profile_credentials.last_change(profile_id) > since
 
 
 def _add_bytes(tar: tarfile.TarFile, name: str, data: bytes) -> None:
@@ -247,6 +307,14 @@ def unpack(source: Path, root: Path) -> Snapshot:
                     shutil.copyfileobj(handle, dst, 1024 * 1024)
                 if kind == "data":
                     data_files.append(rel)
+                if kind == "json" and rel == MANIFEST:
+                    # A newer format may hold members this version does not know; say so first.
+                    try:
+                        early = json.loads(target.read_text(encoding="utf-8"))
+                    except (OSError, ValueError):
+                        early = None  # reported below with the other manifest checks
+                    if isinstance(early, dict):
+                        _check_format(early)
     except (tarfile.TarError, EOFError, OSError) as exc:
         if isinstance(exc, FileExistsError):
             raise SnapshotError("快照包含重复的文件") from exc
@@ -257,8 +325,7 @@ def unpack(source: Path, root: Path) -> Snapshot:
         cookie_items = json.loads((root / "json" / COOKIES).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise SnapshotError("快照缺少环境配置或 Cookie 清单") from exc
-    if not isinstance(manifest, dict) or manifest.get("format") != FORMAT:
-        raise SnapshotError("快照格式版本不受支持，请先升级 Moltskin")
+    _check_format(manifest)
     if not isinstance(manifest.get("profile"), dict) or not isinstance(cookie_items, list):
         raise SnapshotError("快照中的环境配置格式不正确")
     ext_rows = manifest.get("extensions")

@@ -152,7 +152,24 @@ def is_dirty(sync, local) -> bool:
     """
     if sync["pending_upload"] or (local["updated_at"] and local["updated_at"] > sync["synced_at"]):
         return True
-    return bool(sync["state_digest"]) and current_digest(local) != sync["state_digest"]
+    recorded = sync["state_digest"]
+    if not recorded:
+        return False
+    current = current_digest(local)
+    if cloud_snapshot.same_digest_version(recorded, current):
+        return current != recorded
+    # Recorded by a Moltskin version whose digest covered other files, e.g. before an upgrade:
+    # compare modification times instead, and once nothing changed keep the current digest so
+    # later checks compare like with like. Without this every synced profile would look changed
+    # after an upgrade, and a newer cloud revision would be reported as a conflict.
+    if cloud_snapshot.changed_since(local["id"], Path(local["user_data_dir"]), sync["synced_at"]):
+        return True
+    with db.session() as conn:
+        conn.execute(
+            "UPDATE cloud_profiles SET state_digest=? WHERE workspace_id=? AND profile_id=? AND state_digest=?",
+            (current, sync["workspace_id"], sync["profile_id"], recorded),
+        )
+    return False
 
 
 def current_digest(local) -> str:
@@ -216,9 +233,16 @@ def remove_local(profile_id: str, *, actor: str = "autosync") -> None:
 # ---------------------------------------------------------------------------
 
 
-def _state(row: dict[str, Any], meta_ok: bool, local, sync) -> str:
-    if not meta_ok:
+def needs_newer_client(meta: dict[str, Any]) -> bool:
+    """Whether the cloud revision was written in a snapshot format this version cannot read."""
+    return cloud_snapshot.too_new(meta.get("format"))
+
+
+def _state(row: dict[str, Any], meta: dict[str, Any] | None, local, sync) -> str:
+    if meta is None:
         return "unreadable"
+    if needs_newer_client(meta) and (sync["revision"] if sync is not None else 0) < row["revision"]:
+        return "needs_upgrade"
     if local is None:
         # A sync record without the profile means it was deleted on this device.
         return "deleted_locally" if sync is not None else "not_downloaded"
@@ -251,25 +275,24 @@ def _workspace_items(account: Account, ws: Workspace, locals_: dict[str, Any]) -
     syncs = tracked(ws.id)
     items = []
     for row in remote_profiles(account, ws.id):
-        meta: dict[str, Any] = {}
-        meta_ok = True
+        meta: dict[str, Any] | None
         try:
             meta = remote_meta(ws, row)
         except CloudError:
-            meta_ok = False
+            meta = None
         sync = syncs.get(row["id"])
         local = locals_.get(row["id"])
         lease = row.get("lease")
         items.append({
             "id": row["id"],
             "workspace_id": ws.id,
-            "name": meta.get("name") or row["id"],
-            "os": meta.get("os") or "",
-            "group": meta.get("group") or "",
+            "name": (meta or {}).get("name") or row["id"],
+            "os": (meta or {}).get("os") or "",
+            "group": (meta or {}).get("group") or "",
             "revision": row["revision"],
             "local_revision": sync["revision"] if sync is not None else 0,
             "local_name": local["name"] if local is not None else None,
-            "state": _state(row, meta_ok, local, sync),
+            "state": _state(row, meta, local, sync),
             "synced": sync is not None,
             "error": {"code": sync["error_code"], "message": sync["error_message"]}
             if sync is not None and sync["error_code"] else None,
@@ -445,14 +468,17 @@ def download(
 ) -> dict[str, Any]:
     """Replace (or create) the local profile with the cloud revision from ``ws``.
 
-    Raises CloudError (CROSS_OS_CONFIRM_REQUIRED for a profile last synced on another
-    operating system unless confirmed) and launcher.LaunchError while the profile is running.
+    Raises CloudError (CLIENT_TOO_OLD for a revision in a newer snapshot format;
+    CROSS_OS_CONFIRM_REQUIRED for a profile last synced on another operating system unless
+    confirmed) and launcher.LaunchError while the profile is running.
     """
     remote = remote or remote_profile(account, ws.id, profile_id)
     if remote is None:
         raise CloudError("PROFILE_NOT_FOUND", "云端没有这个环境", 404)
     key = profile_key(ws, profile_id, remote["wrapped_key"])
     meta = remote_meta(ws, remote)
+    if needs_newer_client(meta):
+        raise CloudError("CLIENT_TOO_OLD", cloud_snapshot.TOO_NEW_MESSAGE, 409)
     host_os = cloud_account.host_os()
     if meta.get("os") and meta["os"] != host_os and not confirm_cross_os:
         raise CloudError(
@@ -474,6 +500,8 @@ def download(
         try:
             snapshot = cloud_snapshot.unpack(archive, Path(tmp) / "unpacked")
             item = settings_api._read_import_profile(snapshot.profile)
+        except cloud_snapshot.SnapshotTooNew as exc:
+            raise CloudError("CLIENT_TOO_OLD", str(exc), 409) from exc
         except ValidationError as exc:
             raise CloudError("SNAPSHOT_INVALID", f"环境配置格式不正确：{exc.errors()[0]['msg']}", 422) from exc
         except ValueError as exc:  # includes cloud_snapshot.SnapshotError
