@@ -4,12 +4,16 @@ A snapshot is a gzip tar with:
 
 ``profile.json``
     The profile configuration in the profile export format plus its extensions.
+    It also lists the tabs that were open (see ``open_tabs``).
 ``cookies.json``
     Cookies as plain records. Chromium's cookie database is encrypted with a key held by
     the operating system of the machine that wrote it, so the files are not portable;
     the records are written back through ``cookies.write_chromium_cookies`` instead.
+``credentials.json``
+    The profile's account login and the vault entries bound to it (see ``profile_credentials``).
 ``data/<path>``
-    The same browser state files a full backup keeps (storage, preferences), plus bookmarks.
+    The same browser state files a full backup keeps (storage, preferences), plus bookmarks
+    and browsing history.
 ``extensions/<id>/<path>``
     The unpacked extensions assigned to the profile.
 
@@ -29,11 +33,12 @@ import shutil
 import tarfile
 from typing import Any, BinaryIO
 
-from . import backup, config, cookies, db, extensions
+from . import backup, config, cookies, db, extensions, open_tabs, profile_credentials
 
 FORMAT = 1
 MANIFEST = "profile.json"
 COOKIES = "cookies.json"
+CREDENTIALS = "credentials.json"
 DATA_PREFIX = "data/"
 EXTENSIONS_PREFIX = "extensions/"
 MAX_MEMBERS = backup.MAX_BACKUP_MEMBERS
@@ -42,6 +47,10 @@ MAX_JSON_BYTES = 64 * 1024 * 1024
 
 EXTENSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 BOOKMARKS = "Default/Bookmarks"
+HISTORY = "Default/History"
+# Files a snapshot carries beyond what a backup keeps. Chromium writes both atomically or
+# keeps them in a closed SQLite database, so a stopped profile's copy is consistent.
+EXTRA_FILES = (BOOKMARKS, HISTORY)
 # Root files describe this installation (and hold the OS-protected cookie key on Windows),
 # and the cookie files only decrypt on the machine that wrote them; cookies travel as records.
 NOT_PORTABLE = frozenset((
@@ -62,10 +71,16 @@ class SnapshotError(ValueError):
 
 def _portable_files(profile_dir: Path) -> list[tuple[Path, str]]:
     files = [(path, rel) for path, rel in backup.iter_chromium_state_files(profile_dir) if rel not in NOT_PORTABLE]
-    bookmarks = profile_dir / BOOKMARKS
-    if bookmarks.is_file() and not bookmarks.is_symlink():
-        files.append((bookmarks, BOOKMARKS))
-    return files
+    return files + _extra_files(profile_dir)
+
+
+def _extra_files(profile_dir: Path) -> list[tuple[Path, str]]:
+    found = []
+    for rel in EXTRA_FILES:
+        path = profile_dir.joinpath(*rel.split("/"))
+        if path.is_file() and not path.is_symlink():
+            found.append((path, rel))
+    return found
 
 
 def _portable_cookies(profile_dir: Path) -> tuple[list[dict[str, Any]], int]:
@@ -91,16 +106,14 @@ def _profile_extensions(profile_id: str) -> list[dict[str, Any]]:
 
 
 def state_digest(profile_id: str, profile_dir: Path) -> str:
-    """Fingerprint of everything a snapshot is built from (file sizes and times, extensions).
+    """Fingerprint of everything a snapshot is built from (file sizes and times, extensions, vault).
 
     Comparing it with the one taken at the last sync tells whether the profile changed while
     its browser was closed, e.g. by a cookie import or copying state from another profile.
     """
     digest = hashlib.sha256()
     files = dict((rel, path) for path, rel in backup.iter_chromium_state_files(profile_dir))
-    bookmarks = profile_dir / BOOKMARKS
-    if bookmarks.is_file() and not bookmarks.is_symlink():
-        files[BOOKMARKS] = bookmarks
+    files.update((rel, path) for path, rel in _extra_files(profile_dir))
     for rel in sorted(files):
         try:
             stat = files[rel].stat()
@@ -109,6 +122,8 @@ def state_digest(profile_id: str, profile_dir: Path) -> str:
         digest.update(f"{rel}\0{stat.st_size}\0{stat.st_mtime_ns}\n".encode())
     for ext in _profile_extensions(profile_id):
         digest.update(f"ext\0{ext['id']}\0{ext['version']}\0{ext['enabled']}\n".encode())
+    for line in profile_credentials.digest_lines(profile_id):
+        digest.update(f"{line}\n".encode())
     return digest.hexdigest()
 
 
@@ -123,16 +138,20 @@ def pack(profile_id: str, profile_dir: Path, profile: dict[str, Any], host_os: s
     """Write the snapshot of a stopped profile to ``out``; returns counts for the result message."""
     ext_rows = _profile_extensions(profile_id)
     items, skipped_cookies = _portable_cookies(profile_dir)
+    tabs = open_tabs.saved(profile_id)
+    credentials = profile_credentials.export(profile_id)
     manifest = {
         "format": FORMAT,
         "os": host_os,
         "profile": profile,
         "extensions": [row for row in ext_rows if extensions.addon_dir(row["id"]).is_dir()],
+        "tabs": tabs,
     }
     files = _portable_files(profile_dir)
     with tarfile.open(fileobj=out, mode="w|gz", format=tarfile.PAX_FORMAT) as tar:
         _add_bytes(tar, MANIFEST, json.dumps(manifest, ensure_ascii=False).encode("utf-8"))
         _add_bytes(tar, COOKIES, json.dumps(items, ensure_ascii=False).encode("utf-8"))
+        _add_bytes(tar, CREDENTIALS, json.dumps(credentials, ensure_ascii=False).encode("utf-8"))
         for path, rel in files:
             tar.add(path, arcname=DATA_PREFIX + rel, recursive=False)
         for row in manifest["extensions"]:
@@ -146,6 +165,8 @@ def pack(profile_id: str, profile_dir: Path, profile: dict[str, Any], host_os: s
         "cookies": len(items),
         "skipped_cookies": skipped_cookies,
         "extensions": len(manifest["extensions"]),
+        "tabs": len(tabs),
+        "vault_items": len(credentials["vault"]),
     }
 
 
@@ -157,6 +178,8 @@ class Snapshot:
     manifest: dict[str, Any]
     cookies: list[dict[str, Any]]
     data_files: list[str] = field(default_factory=list)
+    # None for snapshots from versions that did not carry logins; those leave them untouched.
+    credentials: dict[str, Any] | None = None
 
     @property
     def os(self) -> str:
@@ -170,17 +193,22 @@ class Snapshot:
     def extensions(self) -> list[dict[str, Any]]:
         return self.manifest["extensions"]
 
+    @property
+    def tabs(self) -> list[dict[str, str]] | None:
+        """None for snapshots from versions that did not record tabs."""
+        return open_tabs.clean(self.manifest["tabs"]) if "tabs" in self.manifest else None
+
 
 def _member_target(name: str) -> tuple[str, str]:
     """Classify a member name, rejecting anything a snapshot may not contain."""
     path = PurePosixPath(name)
     if path.is_absolute() or any(part in ("", ".", "..") for part in path.parts) or "\\" in name:
         raise SnapshotError(f"快照包含不安全的路径：{name}")
-    if name in (MANIFEST, COOKIES):
+    if name in (MANIFEST, COOKIES, CREDENTIALS):
         return "json", name
     if name.startswith(DATA_PREFIX):
         rel = name[len(DATA_PREFIX):]
-        if rel in NOT_PORTABLE or not (rel == BOOKMARKS or backup.is_allowed_chromium_restore_rel(rel)):
+        if rel in NOT_PORTABLE or not (rel in EXTRA_FILES or backup.is_allowed_chromium_restore_rel(rel)):
             raise SnapshotError(f"快照包含不允许恢复的文件：{rel}")
         return "data", rel
     if name.startswith(EXTENSIONS_PREFIX):
@@ -239,7 +267,18 @@ def unpack(source: Path, root: Path) -> Snapshot:
     for row in ext_rows:
         if not (root / "extension" / row["id"] / "manifest.json").is_file():
             raise SnapshotError(f"快照缺少扩展「{row.get('name') or row['id']}」的文件")
-    return Snapshot(root=root, manifest=manifest, cookies=cookie_items, data_files=data_files)
+    credentials = None
+    credentials_path = root / "json" / CREDENTIALS
+    if credentials_path.is_file():
+        try:
+            raw = json.loads(credentials_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise SnapshotError("快照中的账号凭证无法读取") from exc
+        try:
+            credentials = profile_credentials.validate(raw)
+        except ValueError as exc:
+            raise SnapshotError(str(exc)) from exc
+    return Snapshot(root=root, manifest=manifest, cookies=cookie_items, data_files=data_files, credentials=credentials)
 
 
 def apply(snapshot: Snapshot, profile_id: str, profile_dir: Path) -> dict[str, Any]:
@@ -252,12 +291,19 @@ def apply(snapshot: Snapshot, profile_id: str, profile_dir: Path) -> dict[str, A
     for path, _rel in _portable_files(profile_dir):
         path.unlink(missing_ok=True)
     (profile_dir / "Default" / "Bookmarks.bak").unlink(missing_ok=True)
+    (profile_dir / "Default" / "History-journal").unlink(missing_ok=True)
     for rel in snapshot.data_files:
         target = profile_dir.joinpath(*rel.split("/"))
         target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         os.replace(snapshot.root / "data" / rel, target)
     installed = _apply_extensions(snapshot, profile_id)
-    return {"files": len(snapshot.data_files), "cookies": written["applied"], "extensions_installed": installed}
+    result = {"files": len(snapshot.data_files), "cookies": written["applied"], "extensions_installed": installed}
+    if snapshot.credentials is not None:
+        result["vault_items"] = profile_credentials.apply(profile_id, snapshot.credentials)
+    if snapshot.tabs is not None:
+        open_tabs.received(profile_id, snapshot.tabs)
+        result["tabs"] = len(snapshot.tabs)
+    return result
 
 
 def _apply_extensions(snapshot: Snapshot, profile_id: str) -> int:

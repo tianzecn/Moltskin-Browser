@@ -259,7 +259,17 @@ def autofill_item(item_id: str, profile_id: str = "", *, submit: bool = False) -
     return result
 
 
-def import_from_profiles() -> dict[str, int]:
+def item_profile(item_id: str) -> str:
+    """The profile an entry is bound to ('' when unbound); raises KeyError when it does not exist."""
+    with db.session() as conn:
+        _ensure_table(conn)
+        row = conn.execute("SELECT profile_id FROM vault_items WHERE id = ?", (item_id,)).fetchone()
+    if row is None:
+        raise KeyError("凭证不存在")
+    return row["profile_id"] or ""
+
+
+def import_from_profiles(skip_profiles: set[str] | frozenset[str] = frozenset()) -> dict[str, int]:
     imported = 0
     skipped = 0
     now = db.now()
@@ -273,6 +283,8 @@ def import_from_profiles() -> dict[str, int]:
             "SELECT id, name, social_platform, account_username, account_password, totp_secret FROM profiles"
         ).fetchall()
         for p in profiles:
+            if p["id"] in skip_profiles:
+                continue
             uname = (p["account_username"] or "").strip()
             has_sec = bool(p["account_password"] or p["totp_secret"])
             if not uname and not has_sec:

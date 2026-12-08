@@ -23,7 +23,7 @@ import threading
 import time
 from typing import Any
 
-from . import cdp, config, cookies as cookie_store, db
+from . import cdp, config, cookies as cookie_store, db, open_tabs
 
 TICK_INTERVAL_SEC = 15.0
 MIN_EVICT_IDLE_SEC = 20.0
@@ -254,27 +254,8 @@ def measure_running_memory_mb(session_rows: list[dict[str, Any]]) -> dict[str, i
 
 def capture_open_tabs(profile_dir: Path) -> list[dict[str, str]]:
     """Snapshot open HTTP/HTTPS tabs via stealth CDP before hibernating."""
-    tabs: list[dict[str, str]] = []
-    try:
-        pages = cdp.list_pages(profile_dir, timeout=1.8)
-    except (cdp.CDPError, OSError):
-        # An unreachable debugging port must not block hibernation; the tabs are simply not saved.
-        return []
-    seen_urls: set[str] = set()
-    for p in pages:
-        url = str(p.get("url") or "").strip()
-        title = str(p.get("title") or "").strip()
-        if not url.startswith(("http://", "https://")):
-            continue
-        if "/workbench/" in url and ("127.0.0.1" in url or "localhost" in url):
-            continue
-        if url in seen_urls:
-            continue
-        seen_urls.add(url)
-        tabs.append({"url": url, "title": title[:140]})
-        if len(tabs) >= 12:
-            break
-    return tabs
+    # An unreachable debugging port must not block hibernation; the tabs are simply not saved.
+    return open_tabs.capture(profile_dir, limit=12) or []
 
 
 def hibernate_profile(

@@ -704,8 +704,14 @@ function openLiveViewport(profileId) {
         ? `<button type="button" class="vault-copy-user" data-v-copy-user="${esc(it.username)}" title="点击复制账号：${esc(it.username)}"><span>${esc(it.username)}</span><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg></button>`
         : `<span class="dim" style="font-size:12px">未填账号</span>`;
 
-      let pwHtml = `<button type="button" class="cred-pending-pill" data-v-edit="${esc(it.id)}" title="点击设置密码">待设密码</button>`;
-      if (it.has_password) {
+      // A team profile assigned as "use only": its logins can be filled in but not shown or changed.
+      const useOnly = Boolean(it.use_only);
+      let pwHtml = useOnly
+        ? `<span class="dim" style="font-size:12px">未设密码</span>`
+        : `<button type="button" class="cred-pending-pill" data-v-edit="${esc(it.id)}" title="点击设置密码">待设密码</button>`;
+      if (it.has_password && useOnly) {
+        pwHtml = `<span class="vault-pw-box"><span class="vault-pw-val" title="仅使用：只能自动填入，不能查看">••••••••</span></span>`;
+      } else if (it.has_password) {
         const plain = revealedVaultPws.get(it.id);
         const isShown = typeof plain === "string";
         pwHtml = `<span class="vault-pw-box">
@@ -749,8 +755,8 @@ function openLiveViewport(profileId) {
         <td>${winHtml}</td>
         <td style="text-align:right"><div class="action-cell" style="justify-content:flex-end;gap:4px">
           ${quickActBtn}
-          <button type="button" class="icon-btn" data-v-edit="${esc(it.id)}" title="编辑凭证" aria-label="编辑凭证">${icon("edit")}</button>
-          <button type="button" class="icon-btn danger" data-v-del="${esc(it.id)}" title="删除凭证" aria-label="删除凭证">${icon("trash")}</button>
+          ${useOnly ? "" : `<button type="button" class="icon-btn" data-v-edit="${esc(it.id)}" title="编辑凭证" aria-label="编辑凭证">${icon("edit")}</button>
+          <button type="button" class="icon-btn danger" data-v-del="${esc(it.id)}" title="删除凭证" aria-label="删除凭证">${icon("trash")}</button>`}
         </div></td>
       </tr>`;
     }).join("");

@@ -15,6 +15,7 @@ from ..core import (
     jobs,
     launcher,
     social_accounts,
+    team_access,
     vault as secret_vault,
     window_manager,
 )
@@ -167,6 +168,7 @@ def get_profile_credentials(profile_id: str):
     from ..core import main as _main
 
     row = _main.get_profile_row(profile_id)
+    team_access.require_credentials_visible(profile_id)
     try:
         password = decrypt(row["account_password"]) or "" if row["account_password"] else ""
     except ValueError:

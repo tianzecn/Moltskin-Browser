@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import sqlite3
 import subprocess
 import sys
 from threading import Lock, Thread
@@ -16,7 +17,7 @@ import time
 
 from platforms import current as host_platform
 
-from . import bookmarks_warmup, cdp, chromium, config, cookies as cookie_store, db, extensions, geoip, observation, social_accounts
+from . import bookmarks_warmup, cdp, chromium, config, cookies as cookie_store, db, extensions, geoip, observation, open_tabs, social_accounts
 from .proxy_bridge import ProxyBridge, ProxyBridgeError
 from .proxy_settings import chromium_proxy_server
 from .secret_store import decrypt
@@ -494,15 +495,20 @@ def launch(profile_id: str, actor: str = "local", *, background: bool = False) -
         for t in hibernated_tabs_raw
         if isinstance(t, dict) and str(t.get("url") or "").strip().startswith(("http://", "https://"))
     ]
+    # Tabs that came with a snapshot from another device reopen like hibernated ones.
+    synced_tab_urls = [] if restored_hib_urls else open_tabs.pending_restore(profile_id)
+    restored_hib_urls = restored_hib_urls or synced_tab_urls
     effective_custom_urls = (
         startup_urls
         if profile["startup_page"] == "custom"
         else restored_hib_urls
     )
     pending_session_cookies = cookie_store.read_pending_session_cookies(profile_dir)
+    # Pending session cookies must be set before the pages load, and headless Chromium takes a
+    # single start URL ("Multiple targets are not supported"); both open the pages over CDP.
     deferred_startup_urls = (
         list(effective_custom_urls)
-        if (effective_custom_urls and pending_session_cookies)
+        if effective_custom_urls and (pending_session_cookies or (headless and len(effective_custom_urls) > 1))
         else []
     )
 
@@ -741,6 +747,10 @@ def launch(profile_id: str, actor: str = "local", *, background: bool = False) -
     memory_governor.touch_activity(profile_id)
 
     Thread(target=_monitor, args=(session_id, profile_id, proc, None), daemon=True).start()
+    if started:
+        if synced_tab_urls and profile["startup_page"] != "custom":
+            open_tabs.restored(profile_id)
+        open_tabs.watch(profile_id, profile_dir, proc)
 
     if not started:
         raise LaunchError("LAUNCH_CANCELLED", "启动已取消")
@@ -760,7 +770,7 @@ def launch(profile_id: str, actor: str = "local", *, background: bool = False) -
 
         Thread(target=_keep_background_silent, args=(front_pid, profile_dir), daemon=True).start()
 
-    if pending_session_cookies:
+    if pending_session_cookies or deferred_startup_urls:
         try:
             cdp.apply_session_cookies_and_open(
                 profile_dir,
@@ -768,7 +778,8 @@ def launch(profile_id: str, actor: str = "local", *, background: bool = False) -
                 deferred_startup_urls,
                 timeout=8.0,
             )
-            cookie_store.clear_pending_session_cookies(profile_dir)
+            if pending_session_cookies:
+                cookie_store.clear_pending_session_cookies(profile_dir)
         except Exception:  # noqa: BLE001 - fake test binaries without CDP still start cleanly
             pass
 
@@ -842,6 +853,10 @@ def stop(session_id: str, actor: str = "local") -> dict:
                 )
         except Exception:  # noqa: BLE001 - best-effort portable cookie snapshot
             pass
+        try:
+            open_tabs.record_now(session["profile_id"], Path(session["user_data_dir"]))
+        except sqlite3.Error as exc:  # the periodic sample stays; closing must go on
+            db.log("cloud.tabs_capture_failed", session["profile_id"], {"error": str(exc)}, actor=actor)
         # CDP Browser.close is graceful on every platform and is the only
         # graceful option for headless profiles, which have no window to close.
         cdp.close_browser(Path(session["user_data_dir"]))

@@ -722,7 +722,7 @@ async function loadCloudDetail(id) {
     if (item.error && !["synced", "conflict"].includes(item.state)) parts.push(item.error.message);
     if (item.updated_by && item.state !== "unreadable") parts.push(`${item.updated_by} 上传于 ${fmtTime(item.updated_at)}`);
     if (item.in_use_by) parts.push(`${item.in_use_by} 正在使用`);
-    if (ws?.role === "use_only") parts.push("仅使用：可以打开浏览器，登录状态会同步回团队；不能修改设置、导出 Cookie、复制或删除");
+    if (ws?.role === "use_only") parts.push("仅使用：可以打开浏览器并自动填入账号密码，登录状态会同步回团队；不能查看密码，也不能修改设置、导出 Cookie、复制或删除");
     const html = parts.map((part) => `<span>${esc(part)}</span>`);
     if (ws?.kind === "team") {
       // The team name is user data, so it gets its own node that translation leaves alone.

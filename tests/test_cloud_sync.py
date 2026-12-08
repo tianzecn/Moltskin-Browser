@@ -17,7 +17,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from moltskin.services.core import cloud_account, cloud_snapshot, cookies, db, main, recycle, secret_store
+from moltskin.services.core import cloud_account, cloud_snapshot, cookies, db, main, open_tabs, recycle, secret_store
 from moltskin.services.core.security import get_token
 
 SERVER = "https://sync.test"
@@ -288,6 +288,8 @@ def forget_locally(profile_id, ext_id="ext_cloudtest1"):
         conn.execute("DELETE FROM groups")
         # A new device has no sync record either (a record without the profile means "deleted here").
         conn.execute("DELETE FROM cloud_profiles WHERE profile_id=?", (profile_id,))
+        conn.execute("CREATE TABLE IF NOT EXISTS vault_items(id TEXT PRIMARY KEY)")  # created lazily by the vault
+        conn.execute("DELETE FROM vault_items WHERE profile_id=?", (profile_id,))
     shutil.rmtree(directory)
     if extensions.addon_dir(ext_id).exists():
         shutil.rmtree(extensions.addon_dir(ext_id))
@@ -459,6 +461,74 @@ def test_deleting_a_cloud_profile_keeps_the_local_one(client, server):
     assert client.post(f"/api/v1/cloud/profiles/{profile['id']}/upload").json()["data"]["revision"] == 1
 
 
+TOTP_SECRET = "JBSWY3DPEHPK3PXP"
+
+
+def test_logins_vault_entries_open_tabs_and_history_travel_with_the_profile(client, server, monkeypatch):
+    register(client)
+    profile = create_profile(client, "带账号的号", account_username="seller@example.com",
+                             account_password="account-pass-1", totp_secret=TOTP_SECRET)
+    pid = profile["id"]
+    entry = client.post("/api/v1/vault", json={
+        "title": "Seller Central", "platform": "amazon", "username": "seller-2",
+        "password": "vault-pass-2", "totp_secret": TOTP_SECRET, "profile_id": pid,
+    }).json()["data"]
+    unbound = client.post("/api/v1/vault", json={"title": "Personal mail", "password": "not-synced"}).json()["data"]
+    base = Path(profile["user_data_dir"])
+    (base / "Default").mkdir(parents=True, exist_ok=True)
+    (base / "Default" / "History").write_bytes(b"history-visited-shop")
+    assert client.post(f"/api/v1/cloud/profiles/{pid}/upload").status_code == 200
+
+    # While the browser runs, its web tabs are recorded (not Moltskin's workbench or internal pages).
+    monkeypatch.setattr(open_tabs.cdp, "list_pages", lambda directory, timeout: [
+        {"url": "https://sellercentral.example/orders", "title": "Orders"},
+        {"url": "chrome://newtab/", "title": "New Tab"},
+        {"url": "http://127.0.0.1:8765/workbench/abc", "title": "Workbench"},
+        {"url": "https://sellercentral.example/orders", "title": "Orders again"},
+        {"url": "https://shop.example/", "title": "Shop"},
+    ])
+    open_tabs.record_now(pid, base)
+    uploaded = client.post(f"/api/v1/cloud/profiles/{pid}/upload")
+    assert uploaded.status_code == 200, uploaded.text
+    assert uploaded.json()["data"]["tabs"] == 2 and uploaded.json()["data"]["vault_items"] == 1
+    blob = server.profiles[next(iter(server.profiles))]["blob"]
+    for secret in (b"account-pass-1", b"vault-pass-2", TOTP_SECRET.encode(), b"history-visited-shop", b"sellercentral"):
+        assert secret not in blob
+
+    forget_locally(pid)
+    downloaded = client.post(f"/api/v1/cloud/profiles/{pid}/download")
+    assert downloaded.status_code == 200, downloaded.text
+    assert downloaded.json()["data"]["vault_items"] == 1 and downloaded.json()["data"]["tabs"] == 2
+
+    with db.session() as conn:
+        row = conn.execute("SELECT * FROM profiles WHERE id=?", (pid,)).fetchone()
+        entries = conn.execute("SELECT * FROM vault_items ORDER BY id").fetchall()
+    assert row["account_username"] == "seller@example.com"
+    assert secret_store.decrypt(row["account_password"]) == "account-pass-1"
+    assert secret_store.decrypt(row["totp_secret"]) == TOTP_SECRET
+    by_id = {e["id"]: e for e in entries}
+    assert by_id[entry["id"]]["profile_id"] == pid and by_id[entry["id"]]["username"] == "seller-2"
+    assert secret_store.decrypt(by_id[entry["id"]]["password_enc"]) == "vault-pass-2"
+    assert unbound["id"] in by_id  # entries not bound to the profile are left alone
+    assert (Path(row["user_data_dir"]) / "Default" / "History").read_bytes() == b"history-visited-shop"
+    # The downloaded tabs open on the next launch here, once.
+    assert open_tabs.pending_restore(pid) == ["https://sellercentral.example/orders", "https://shop.example/"]
+    open_tabs.restored(pid)
+    assert open_tabs.pending_restore(pid) == []
+    assert client.get("/api/v1/cloud/profiles").json()["data"]["items"][0]["state"] == "synced"
+
+
+def test_a_snapshot_without_logins_or_tabs_leaves_them_untouched(client, server, tmp_path):
+    register(client)
+    profile = create_profile(client, "旧快照", account_username="keep@example.com", account_password="keep-me")
+    snapshot = cloud_snapshot.Snapshot(root=tmp_path, manifest={"profile": {}, "extensions": []}, cookies=[])
+    cloud_snapshot.apply(snapshot, profile["id"], Path(profile["user_data_dir"]))
+    with db.session() as conn:
+        row = conn.execute("SELECT account_password FROM profiles WHERE id=?", (profile["id"],)).fetchone()
+    assert secret_store.decrypt(row["account_password"]) == "keep-me"
+    assert open_tabs.pending_restore(profile["id"]) == []
+
+
 def _tar(members: dict[str, bytes], *, symlink: str = "") -> bytes:
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
@@ -488,6 +558,9 @@ VALID = {"profile.json": json.dumps({"format": 1, "os": "macos", "profile": {"na
     _tar({"cookies.json": b"[]"}),
     _tar({**VALID, "profile.json": json.dumps({"format": 99, "profile": {}, "extensions": []}).encode()}),
     _tar({**VALID, "profile.json": json.dumps({"format": 1, "profile": {}, "extensions": [{"id": "ext_gone"}]}).encode()}),
+    _tar({**VALID, "credentials.json": b"not json"}),
+    _tar({**VALID, "credentials.json": json.dumps({"account": {}, "vault": [{"title": "no id"}]}).encode()}),
+    _tar({**VALID, "data/Default/History-journal": b"x"}),
 ])
 def test_snapshots_with_unsafe_or_unexpected_content_are_rejected(tmp_path, archive):
     source = tmp_path / "snapshot.tgz"
@@ -602,6 +675,19 @@ def test_a_settings_edit_is_uploaded_on_the_next_pass(client, server, autosync):
     assert renamed.status_code == 200, renamed.text
     autosync.sync_once(account())
     assert server.profiles[(account().personal_workspace_id, profile["id"])]["revision"] == 2
+
+
+def test_a_vault_entry_edited_for_a_synced_profile_is_uploaded(client, server, autosync):
+    register(client)
+    profile = synced_profile(client)
+    autosync.sync_once(account())
+    entry = client.post("/api/v1/vault", json={"title": "Shop", "password": "p1", "profile_id": profile["id"]})
+    assert entry.status_code == 201
+    autosync.sync_once(account())
+    assert sync_row(profile["id"])["revision"] == 2
+    client.patch(f"/api/v1/vault/{entry.json()['data']['id']}", json={"password": "p2"})
+    autosync.sync_once(account())
+    assert sync_row(profile["id"])["revision"] == 3
 
 
 def test_changes_made_while_closed_are_uploaded(client, server, autosync):
@@ -829,6 +915,11 @@ def test_a_use_only_member_gets_assigned_profiles_and_cannot_change_or_export_th
     assert server.workspaces[team]["members"]["member@example.com"]["key_wrapping"] == "public"
 
     shop = synced_profile(client, "店铺主号")
+    client.patch(f"/api/v1/profiles/{shop['id']}", json={"account_username": "shop@example.com",
+                                                         "account_password": "shop-pass"})
+    vault_entry = client.post("/api/v1/vault", json={
+        "title": "店铺后台", "username": "shop-admin", "password": "vault-pass", "profile_id": shop["id"],
+    }).json()["data"]
     personal = account().personal_workspace_id
     moved = client.post(f"/api/v1/cloud/profiles/{shop['id']}/upload", json={"workspace_id": team})
     assert moved.status_code == 200, moved.text
@@ -865,6 +956,26 @@ def test_a_use_only_member_gets_assigned_profiles_and_cannot_change_or_export_th
         response = client.request(method, path, json=body)
         assert response.status_code == 403, (path, response.text)
         assert response.json()["error"]["code"] == "PROFILE_USE_ONLY"
+    # Saved logins arrive and can be filled in, but not shown, changed or filled into another profile.
+    entries = client.get("/api/v1/vault").json()["data"]
+    assert [(e["id"], e["use_only"]) for e in entries] == [(vault_entry["id"], True)]
+    mine = create_profile(client, "自己的号")
+    for method, path, body in (
+        ("GET", f"/api/v1/profiles/{pid}/credentials", None),
+        ("POST", f"/api/v1/vault/{vault_entry['id']}/reveal", None),
+        ("PATCH", f"/api/v1/vault/{vault_entry['id']}", {"password": "changed"}),
+        ("DELETE", f"/api/v1/vault/{vault_entry['id']}", None),
+        ("POST", "/api/v1/vault", {"title": "新增", "password": "x", "profile_id": pid}),
+        ("POST", f"/api/v1/vault/{vault_entry['id']}/autofill", {"profile_id": mine["id"]}),
+    ):
+        response = client.request(method, path, json=body)
+        assert response.status_code == 403, (path, response.text)
+        assert response.json()["error"]["code"] == "PROFILE_USE_ONLY"
+    with db.session() as conn:
+        row = conn.execute("SELECT account_username, account_password FROM profiles WHERE id=?", (pid,)).fetchone()
+    assert row["account_username"] == "shop@example.com" and secret_store.decrypt(row["account_password"]) == "shop-pass"
+    assert client.post("/api/v1/vault/import-from-profiles").json()["data"]["imported"] == 0
+
     batch = client.post("/api/v1/profiles/batch", json={"ids": [pid], "action": "delete"}).json()["data"]
     assert batch["failed"] == 1 and batch["results"][0]["error"]["code"] == "PROFILE_USE_ONLY"
     exported = client.get("/api/v1/export/profiles").json()
@@ -886,6 +997,7 @@ def test_a_use_only_member_gets_assigned_profiles_and_cannot_change_or_export_th
     autosync.sync_once(account())
     assert client.get(f"/api/v1/profiles/{pid}").status_code == 404
     assert sync_row(pid) is None
+    assert client.get("/api/v1/vault").json()["data"] == []  # its saved logins left with it
 
 
 def test_leaving_a_team_removes_its_profiles_but_the_owner_keeps_them(client, server, autosync):
@@ -940,6 +1052,9 @@ def test_a_profile_moved_into_a_team_follows_on_the_owners_other_device(client, 
                      "VALUES (?, ?, ?, ?, ?)", (old_record["workspace_id"], shop["id"], old_record["revision"],
                                                 "9999-01-01T00:00:00+00:00",
                                                 cloud_transfer.current_digest(cloud_transfer.local_profiles()[shop["id"]])))
+    # An upload-only pass (every tick) must not lose the record the next pull pass needs.
+    autosync.sync_once(account(), pull=False)
+    assert sync_row(shop["id"])["workspace_id"] == old_record["workspace_id"]
     autosync.sync_once(account())
     assert sync_row(shop["id"])["workspace_id"] == team
     assert cookie_values(shop) == ["moved"]

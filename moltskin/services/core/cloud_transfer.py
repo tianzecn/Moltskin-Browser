@@ -19,7 +19,7 @@ from typing import Any, Iterator
 import httpx
 from pydantic import ValidationError
 
-from . import cloud_account, cloud_snapshot, cookies, db, launcher, recycle, secret_store, sync_crypto
+from . import cloud_account, cloud_snapshot, cookies, db, launcher, profile_credentials, recycle, secret_store, sync_crypto
 from .cloud_account import Account, CloudError, Workspace
 
 TRANSFER_CHUNK = 1024 * 1024
@@ -194,7 +194,7 @@ def local_profiles() -> dict[str, Any]:
 
 
 def remove_local(profile_id: str, *, actor: str = "autosync") -> None:
-    """Delete a team profile this account can no longer reach, with its data, and stop syncing it.
+    """Delete a team profile this account can no longer reach, with its data and saved logins, and stop syncing it.
 
     Raises launcher.LaunchError while the profile is running.
     """
@@ -205,6 +205,7 @@ def remove_local(profile_id: str, *, actor: str = "autosync") -> None:
             if conn.execute("SELECT 1 FROM profiles WHERE id=?", (profile_id,)).fetchone():
                 directory = recycle.remove_profile_record(conn, profile_id, True)
             conn.execute("DELETE FROM cloud_profiles WHERE profile_id=?", (profile_id,))
+            profile_credentials.remove(conn, profile_id)
     if directory is not None:
         shutil.rmtree(directory, ignore_errors=True)
     db.log("cloud.team_profile_removed", profile_id, {}, actor=actor)

@@ -284,7 +284,10 @@ def _sync_workspace(account: Account, ws: Workspace, *, pull: bool, transfer: bo
     for profile_id in set(syncs) - remote_ids:
         if _keeps_local_copies(ws.role, ws.kind):
             # Deleted from the cloud (or moved into a team) on another device: stop syncing;
-            # the local profile stays.
+            # the local profile stays. Only a pull pass may let go of the record, because only
+            # a pull pass can pick up the team copy with it.
+            if not pull:
+                continue
             released[profile_id] = syncs[profile_id]
             cloud_transfer.forget(ws.id, profile_id)
         elif profile_id not in running:

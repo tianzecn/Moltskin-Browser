@@ -239,6 +239,16 @@ CREATE TABLE IF NOT EXISTS cloud_profiles (
   PRIMARY KEY (workspace_id, profile_id)
 );
 
+-- Open tabs of cloud-synced profiles, last seen while the browser ran. They travel in the
+-- snapshot; restore_pending marks tabs downloaded from another device that the next launch
+-- on this device opens.
+CREATE TABLE IF NOT EXISTS profile_open_tabs (
+  profile_id      TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
+  tabs            TEXT NOT NULL DEFAULT '[]',
+  captured_at     TEXT NOT NULL,
+  restore_pending INTEGER NOT NULL DEFAULT 0 CHECK (restore_pending IN (0,1))
+);
+
 CREATE TABLE IF NOT EXISTS schedules (
   id               TEXT PRIMARY KEY,
   name             TEXT NOT NULL,

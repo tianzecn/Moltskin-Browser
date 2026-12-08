@@ -338,9 +338,17 @@ returned by `register` is shown once; without it a forgotten password cannot be 
 | DELETE | `/cloud/profiles/{id}?workspace_id=` | Remove the cloud copy; the local profile stays. In a team only the owner and admins may delete |
 
 A snapshot holds the profile configuration (including the proxy password), cookies,
-LocalStorage/IndexedDB and other browser state a backup keeps, bookmarks, and the
-assigned extensions. Cookies travel as records rather than Chromium's cookie file,
-which only decrypts on the machine that wrote it.
+LocalStorage/IndexedDB and other browser state a backup keeps, bookmarks, browsing
+history, the assigned extensions, the account login (username, password, TOTP secret)
+and the vault entries bound to the profile, and the tabs that were open. Cookies travel
+as records rather than Chromium's cookie file, which only decrypts on the machine that
+wrote it. Passwords and TOTP secrets are re-encrypted with the receiving device's local
+key; vault entries not bound to a profile never leave the device.
+
+Open tabs are recorded every 15 seconds while a synced profile runs, and once more when
+Moltskin stops it. After a download, the next launch on that device reopens them, unless
+the profile has its own start pages (`startup_page: "custom"`). Chromium's own session
+files are not synced.
 
 The profile must be stopped to upload or download. Each device remembers the cloud
 revision it last synced: uploading on top of a newer revision returns `409
@@ -396,7 +404,11 @@ hidden from it by the server.
 
 For a `use_only` profile the desktop app refuses edits, fingerprint resets, deletion,
 duplication, cookie reads/imports/exports, extension and proxy changes, state copies to
-or from other profiles and exports with `403 PROFILE_USE_ONLY`. These limits are enforced
+or from other profiles and exports with `403 PROFILE_USE_ONLY`. Its saved logins can be
+filled in (`POST /profiles/{id}/autofill`, `POST /vault/{id}/autofill` into the bound
+profile) and the current TOTP code shown, but `GET /profiles/{id}/credentials`,
+`POST /vault/{id}/reveal`, vault edits and filling a bound entry into another profile
+are refused the same way. `GET /vault` marks such entries with `"use_only": true`. These limits are enforced
 on the member's device, which holds the decryption keys; anyone who should not have a
 copy of the data must not be given the profile.
 
@@ -406,7 +418,7 @@ switch to the team copy on their next sync. `personal_copy_left` in the response
 the error when the personal copy could not be deleted.
 
 When an account loses access to a team profile (unassigned, removed from the team, the
-team deleted), its next sync pass deletes the local copy, waiting until a running
+team deleted), its next sync pass deletes the local copy and its vault entries, waiting until a running
 browser closes. This runs at the regular five-minute interval even with auto sync off.
 Launching such a profile fails with `403 TEAM_ACCESS_REVOKED`. The owner keeps local
 copies. Data already copied off the device cannot be recalled.
