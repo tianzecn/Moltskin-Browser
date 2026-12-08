@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
-from ..core import backup as backup_store, db, launcher, state_sync
+from ..core import backup as backup_store, db, launcher, state_sync, team_access
 from .common import get_profile_basic
 
 router = APIRouter(tags=["backup-sync"])
@@ -44,6 +44,7 @@ def profile_state_size(profile_id: str):
 @router.post("/api/v1/profiles/{profile_id}/sync-from/{source_id}")
 def sync_profile_state(profile_id: str, source_id: str, parts: str = "cookies,storage"):
     """把源环境的所选内容覆盖到目标环境（复制文件时两个环境都要先关闭）。"""
+    team_access.require_editable(profile_id, source_id)
     if profile_id == source_id:
         raise HTTPException(422, detail={"code": "SAME_PROFILE", "message": "不能从自己同步"})
     get_profile_basic(profile_id)
@@ -57,6 +58,7 @@ def sync_profile_state(profile_id: str, source_id: str, parts: str = "cookies,st
 @router.post("/api/v1/profiles/{source_id}/sync-to")
 def sync_profile_to_targets(source_id: str, payload: SyncToRequest):
     """把一个环境的所选内容覆盖到多个环境，逐个返回结果；运行中的目标会被跳过。"""
+    team_access.require_editable(source_id, *payload.target_ids)
     get_profile_basic(source_id)
     wanted = _parts_or_422(payload.parts)
     target_ids = list(dict.fromkeys(payload.target_ids))

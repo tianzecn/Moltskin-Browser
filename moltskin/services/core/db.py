@@ -197,18 +197,31 @@ CREATE TABLE IF NOT EXISTS profile_extensions (
 );
 
 -- Account sync: the signed-in account (one per installation). The device token and the
--- workspace key are encrypted with secret_store and never leave this table in plain text.
+-- account key are encrypted with secret_store and never leave this table in plain text.
+-- The account key opens the keys of every workspace the account belongs to.
 CREATE TABLE IF NOT EXISTS cloud_account (
-  id            INTEGER PRIMARY KEY CHECK (id = 1),
-  server_url    TEXT NOT NULL,
-  email         TEXT NOT NULL,
-  device_id     TEXT NOT NULL,
-  device_name   TEXT NOT NULL DEFAULT '',
-  workspace_id  TEXT NOT NULL,
-  device_token  TEXT NOT NULL,
-  workspace_key TEXT NOT NULL,
-  signed_in_at  TEXT NOT NULL,
-  auto_sync     INTEGER NOT NULL DEFAULT 1 CHECK (auto_sync IN (0,1))
+  id                    INTEGER PRIMARY KEY CHECK (id = 1),
+  server_url            TEXT NOT NULL,
+  email                 TEXT NOT NULL,
+  user_id               TEXT NOT NULL,
+  device_id             TEXT NOT NULL,
+  device_name           TEXT NOT NULL DEFAULT '',
+  personal_workspace_id TEXT NOT NULL,
+  device_token          TEXT NOT NULL,
+  account_key           TEXT NOT NULL,
+  signed_in_at          TEXT NOT NULL,
+  auto_sync             INTEGER NOT NULL DEFAULT 1 CHECK (auto_sync IN (0,1))
+);
+
+-- Workspaces (personal space and teams) as last seen on the sync server. Kept after signing
+-- out, so team profiles stay limited to the role this device last knew, and a team that
+-- disappears (removed from it, or deleted) can still be cleaned up on the next sync.
+CREATE TABLE IF NOT EXISTS cloud_workspaces (
+  id          TEXT PRIMARY KEY,
+  name        TEXT NOT NULL,
+  kind        TEXT NOT NULL CHECK (kind IN ('personal','team')),
+  role        TEXT NOT NULL CHECK (role IN ('owner','admin','member','use_only')),
+  updated_at  TEXT NOT NULL
 );
 
 -- Profiles this device syncs with a workspace, and the cloud revision they were last
@@ -1622,10 +1635,12 @@ def _migrate(conn: sqlite3.Connection) -> None:
 
 def _migrate_cloud_sync(conn: sqlite3.Connection) -> None:
     account_columns = {row["name"] for row in conn.execute("PRAGMA table_info(cloud_account)")}
-    if "auto_sync" not in account_columns:
-        conn.execute(
-            "ALTER TABLE cloud_account ADD COLUMN auto_sync INTEGER NOT NULL DEFAULT 1 CHECK (auto_sync IN (0,1))"
-        )
+    if account_columns and "account_key" not in account_columns:
+        # Builds before teams kept only the personal workspace key, which cannot open team
+        # keys. Dropping the row signs this device out; signing in again restores sync, and
+        # cloud_profiles is kept so synced profiles carry on where they were.
+        conn.execute("DROP TABLE cloud_account")
+        conn.executescript(SCHEMA)  # every statement is IF NOT EXISTS; this recreates only cloud_account
     sync_columns = {row["name"] for row in conn.execute("PRAGMA table_info(cloud_profiles)")}
     if "workspace_id" not in sync_columns:
         # The first build kept one revision per profile without the workspace. Those rows only

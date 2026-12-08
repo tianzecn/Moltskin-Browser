@@ -24,7 +24,7 @@ from moltskin import __version__
 from platforms import current as host_platform
 
 from ..core import agent as side_agent
-from ..core import config, db, launcher
+from ..core import config, db, launcher, team_access
 from ..core.proxy_settings import chromium_proxy_server
 from ..core.secret_store import encrypt
 from ..core.security import get_token
@@ -87,11 +87,18 @@ def health(panel_challenge: str | None = None):
 
 @router.get("/api/v1/export/profiles")
 def export_profiles():
-    return _profile_export()
+    # Team profiles this account may only use are left out of a full export.
+    restricted = team_access.use_only_ids()
+    if not restricted:
+        return _profile_export()
+    with db.session() as conn:
+        ids = [row["id"] for row in conn.execute("SELECT id FROM profiles ORDER BY created_at") if row["id"] not in restricted]
+    return _profile_export(ids)
 
 
 @router.post("/api/v1/export/profiles")
 def export_selected_profiles(selection: ProfileSelection):
+    team_access.require_editable(*selection.ids)
     return _profile_export(selection.ids)
 
 

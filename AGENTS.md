@@ -49,7 +49,9 @@ moltskin/services/core/cloud_account.py   登录、注册、恢复码、设备�
 moltskin/services/core/cloud_snapshot.py  环境快照打包/解包（配置、Cookie、书签、扩展）
 moltskin/services/core/cloud_transfer.py  上传、下载、删除、租约与本机同步记录（cloud_profiles）
 moltskin/services/core/cloud_autosync.py  自动同步：启动前取租约/拉新版，关闭后上传，后台每 5 分钟对账
-moltskin/services/routers/cloud_sync.py   /api/v1/cloud/* 账号、设置与手动同步接口
+moltskin/services/core/cloud_team.py      团队：创建/删除、成员与角色、环境分配（团队密钥封装给成员公钥）
+moltskin/services/core/team_access.py     团队「仅使用」环境的本机限制（禁止修改、导出、复制、删除）
+moltskin/services/routers/cloud_sync.py   /api/v1/cloud/* 账号、设置、团队与手动同步接口
 web/js/cloud-sync.js                      设置页账号卡片与环境详情「云端同步」
 ```
 

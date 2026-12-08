@@ -325,17 +325,17 @@ returned by `register` is shown once; without it a forgotten password cannot be 
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/cloud/account` | Sign-in state, server, device name, storage usage, `auto_sync` and the last auto-sync pass |
+| GET | `/cloud/account` | Sign-in state, server, device name, storage usage, `workspaces` (personal space and teams with this account's role), `auto_sync` and the last auto-sync pass |
 | POST | `/cloud/register` | `{"server_url", "invite_code", "email", "password"}` → account and `recovery_code` |
 | POST | `/cloud/login` | `{"server_url", "email", "password"}` |
 | POST | `/cloud/recover` | `{"server_url", "email", "recovery_code", "new_password"}`; other devices are signed out |
 | POST | `/cloud/logout` | Sign out here; `server_signed_out` is false when the server was unreachable |
 | PUT | `/cloud/settings` | `{"auto_sync": true}` turns auto sync on or off for this device |
 | POST | `/cloud/sync-now` | Run an auto-sync pass now (in the background); `409 AUTO_SYNC_OFF` when it is off |
-| GET | `/cloud/profiles` | Profiles in the cloud with `state` (see below) and the last auto-sync `error` |
-| POST | `/cloud/profiles/{id}/upload` | Upload this device's copy; `{"force": true}` overwrites a newer cloud revision |
-| POST | `/cloud/profiles/{id}/download` | Create or overwrite the local copy; `{"confirm_cross_os": true}` for another OS |
-| DELETE | `/cloud/profiles/{id}` | Remove the cloud copy; the local profile stays |
+| GET | `/cloud/profiles` | `workspaces` and the cloud profiles in each (`items[].workspace_id`) with `state` (see below) and the last auto-sync `error` |
+| POST | `/cloud/profiles/{id}/upload` | Upload this device's copy; `{"force": true}` overwrites a newer cloud revision; `{"workspace_id": "..."}` picks the space (default: where it already syncs, else personal) |
+| POST | `/cloud/profiles/{id}/download` | Create or overwrite the local copy; `{"confirm_cross_os": true}` for another OS; optional `workspace_id` |
+| DELETE | `/cloud/profiles/{id}?workspace_id=` | Remove the cloud copy; the local profile stays. In a team only the owner and admins may delete |
 
 A snapshot holds the profile configuration (including the proxy password), cookies,
 LocalStorage/IndexedDB and other browser state a backup keeps, bookmarks, and the
@@ -363,6 +363,54 @@ is cleared and requests return `401 CLOUD_SIGNED_OUT`.
 | `deleted_locally` | Synced before, then deleted on this device; auto sync leaves it deleted |
 | `unreadable` | The cloud copy cannot be decrypted with this account's keys |
 
+### Teams
+
+A team is a shared space in the cloud. Its profiles are encrypted with a team key that
+the device adding a member seals to that member's public key, so the server still sees
+only ciphertext. Team names and member emails are stored in plain text on the server.
+The team's storage counts against the owner's quota.
+
+| Method | Path | Description |
+|---|---|---|
+| POST | `/cloud/teams` | `{"name"}` creates a team owned by this account |
+| DELETE | `/cloud/teams/{team}` | Owner only. Deletes the team and all its cloud profiles |
+| POST | `/cloud/teams/{team}/leave` | Leave the team (not possible for the owner) |
+| GET | `/cloud/teams/{team}/members` | Members with `role`; `profile_ids` lists assignments (`null` for owner/admin) |
+| POST | `/cloud/teams/{team}/members` | `{"email", "role"}` adds an existing account; `role` is `admin`, `member` or `use_only` |
+| PATCH | `/cloud/teams/{team}/members/{user}` | `{"role"}` |
+| DELETE | `/cloud/teams/{team}/members/{user}` | Remove a member |
+| PUT | `/cloud/teams/{team}/members/{user}/profiles` | `{"profile_ids": [...]}` replaces the member's assignments |
+
+Roles:
+
+| Role | Can do |
+|---|---|
+| `owner` | Everything, including deleting the team. One per team |
+| `admin` | Use all profiles, add and remove members below admin, assign profiles |
+| `member` | Use and edit assigned profiles, upload new profiles to the team |
+| `use_only` | Only launch assigned profiles; login state still syncs back to the team |
+
+Owners and admins manage only roles below their own. A member's or use-only member's
+own uploads are assigned to them automatically. Profiles not assigned to an account are
+hidden from it by the server.
+
+For a `use_only` profile the desktop app refuses edits, fingerprint resets, deletion,
+duplication, cookie reads/imports/exports, extension and proxy changes, state copies to
+or from other profiles and exports with `403 PROFILE_USE_ONLY`. These limits are enforced
+on the member's device, which holds the decryption keys; anyone who should not have a
+copy of the data must not be given the profile.
+
+Uploading a profile that syncs in the personal space to a team moves it: the team copy is
+uploaded, then the personal cloud copy is deleted, and the account's other devices
+switch to the team copy on their next sync. `personal_copy_left` in the response names
+the error when the personal copy could not be deleted.
+
+When an account loses access to a team profile (unassigned, removed from the team, the
+team deleted), its next sync pass deletes the local copy, waiting until a running
+browser closes. This runs at the regular five-minute interval even with auto sync off.
+Launching such a profile fails with `403 TEAM_ACCESS_REVOKED`. The owner keeps local
+copies. Data already copied off the device cannot be recalled.
+
 ### Auto sync
 
 Auto sync is on by default and covers the profiles this device has uploaded or
@@ -376,7 +424,8 @@ downloaded at least once:
 - Closing the browser uploads the profile. Settings edits and file changes made while it
   is closed (cookie imports, state copied from another profile) are uploaded too.
 - Every five minutes the service retries failed uploads and downloads newer revisions,
-  plus profiles another device on the same operating system uploaded for the first time.
+  plus profiles another device on the same operating system uploaded for the first time
+  (in teams: profiles newly assigned to this account).
   A profile deleted on this device is not downloaded again, and one deleted from the
   cloud stops syncing but stays on this device.
 

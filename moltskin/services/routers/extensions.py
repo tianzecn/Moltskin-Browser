@@ -8,7 +8,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
-from ..core import db, extensions, launcher
+from ..core import db, extensions, launcher, team_access
 from .common import get_profile_basic, new_id
 
 router = APIRouter(tags=["extensions"])
@@ -159,6 +159,7 @@ def profile_extensions(profile_id: str):
 
 @router.put("/api/v1/profiles/{profile_id}/extensions")
 def set_profile_extensions(profile_id: str, payload: dict[str, Any]):
+    team_access.require_editable(profile_id)
     row = get_profile_basic(profile_id)
     if row["status"] == "running":
         raise HTTPException(

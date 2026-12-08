@@ -476,6 +476,31 @@
   </div>
 </dialog>
 
+<!-- 团队成员 -->
+<dialog class="mask" id="teamMask" aria-labelledby="teamTitle">
+  <div class="modal" style="width:min(620px, 96vw)">
+    <div class="head"><span id="teamTitle">团队成员</span><button class="x" data-close="teamMask" aria-label="关闭"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="body single">
+      <form class="team-add" id="teamAddForm" novalidate>
+        <label class="cloud-field team-add-email">
+          <span class="st-row-label">添加成员</span>
+          <span class="st-input-box"><input id="teamAddEmail" type="email" autocomplete="off" spellcheck="false" placeholder="对方注册同步账号用的邮箱"></span>
+        </label>
+        <label class="cloud-field">
+          <span class="st-row-label">角色</span>
+          <select class="select" id="teamAddRole"></select>
+        </label>
+        <button class="btn primary" type="submit" id="teamAddBtn">添加</button>
+      </form>
+      <p class="hint team-roles">管理员：使用全部环境，管理成员和分配。成员：使用并修改分配的环境，可以向团队上传环境。仅使用：只能打开分配的环境，不能修改、导出或删除。</p>
+      <div class="km-list" id="teamMembers" aria-live="polite"></div>
+    </div>
+    <div class="foot">
+      <button class="btn" data-close="teamMask">关闭</button>
+    </div>
+  </div>
+</dialog>
+
 <!-- 环境之间同步 -->
 <dialog class="mask" id="stateSyncMask" aria-labelledby="stateSyncTitle">
   <div class="modal" style="width:min(560px, 96vw)">
@@ -784,6 +809,7 @@
         <p class="hint" id="cloudDetailState" aria-live="polite">查询中…</p>
         <div class="field-row">
           <button class="btn small" type="button" id="cloudUploadBtn">上传到云端</button>
+          <button class="btn small" type="button" id="cloudTeamBtn" hidden>上传到团队</button>
           <button class="btn small" type="button" id="cloudDownloadBtn" hidden>用云端版本覆盖</button>
           <button class="btn small" type="button" id="cloudSignInBtn" hidden>去登录</button>
         </div>

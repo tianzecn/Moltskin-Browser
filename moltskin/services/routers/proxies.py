@@ -10,7 +10,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Body, HTTPException
 from pydantic import BaseModel, Field
 
-from ..core import db, geoip, launcher, proxy_checker, proxy_parser, social_accounts
+from ..core import db, geoip, launcher, proxy_checker, proxy_parser, social_accounts, team_access
 from ..core.proxy_settings import chromium_proxy_server, normalize_host
 from ..core.secret_store import decrypt, encrypt
 from .common import new_id
@@ -367,6 +367,7 @@ def get_direct_ip(refresh: bool = False, channel: str = "ipinfo"):
 
 @router.put("/api/v1/profiles/{profile_id}/proxy")
 def assign_profile_proxy(profile_id: str, payload: ProfileProxyAssignRequest):
+    team_access.require_editable(profile_id)
     from ..core import main as _main
 
     check_res: dict[str, Any] | None = None
@@ -438,6 +439,7 @@ def assign_profile_proxy(profile_id: str, payload: ProfileProxyAssignRequest):
 
 @router.post("/api/v1/profiles/{profile_id}/align-proxy")
 def align_profile_proxy(profile_id: str):
+    team_access.require_editable(profile_id)
     with db.session() as conn:
         profile = conn.execute("SELECT * FROM profiles WHERE id=?", (profile_id,)).fetchone()
         if profile is None:

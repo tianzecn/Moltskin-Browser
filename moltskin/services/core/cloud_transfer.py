@@ -1,9 +1,10 @@
-"""Move profiles between this device and the signed-in account's cloud workspace.
+"""Move profiles between this device and the workspaces (personal space, teams) of the account.
 
 Every profile is packed, encrypted on this device and uploaded as a new revision; the
-server only stores ciphertext. Each device remembers, per workspace, the revision it last
-synced, so an upload based on an older revision is refused instead of overwriting newer
-cloud data. The manual sync API and auto sync both go through this module.
+server only stores ciphertext. Each device remembers the workspace a profile syncs with
+and the revision it last synced, so an upload based on an older revision is refused
+instead of overwriting newer cloud data. A profile syncs with one workspace at a time.
+The manual sync API and auto sync both go through this module.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ import httpx
 from pydantic import ValidationError
 
 from . import cloud_account, cloud_snapshot, cookies, db, launcher, recycle, secret_store, sync_crypto
-from .cloud_account import Account, CloudError
+from .cloud_account import Account, CloudError, Workspace
 
 TRANSFER_CHUNK = 1024 * 1024
 
@@ -37,44 +38,62 @@ def _import_export():
 # ---------------------------------------------------------------------------
 
 
-def profiles_path(account: Account, profile_id: str = "", suffix: str = "") -> str:
-    path = f"/api/v1/workspaces/{account.workspace_id}/profiles"
+def profiles_path(workspace_id: str, profile_id: str = "", suffix: str = "") -> str:
+    path = f"/api/v1/workspaces/{workspace_id}/profiles"
     return f"{path}/{profile_id}{suffix}" if profile_id else path
 
 
-def remote_profiles(account: Account) -> list[dict[str, Any]]:
-    return cloud_account.call(account.server_url, "GET", profiles_path(account), token=account.token)
+def remote_profiles(account: Account, workspace_id: str) -> list[dict[str, Any]]:
+    """The workspace's profiles this account may reach (a team member sees the assigned ones)."""
+    return cloud_account.call(account.server_url, "GET", profiles_path(workspace_id), token=account.token)
 
 
-def remote_profile(account: Account, profile_id: str) -> dict[str, Any] | None:
-    return next((item for item in remote_profiles(account) if item["id"] == profile_id), None)
+def remote_profile(account: Account, workspace_id: str, profile_id: str) -> dict[str, Any] | None:
+    return next((item for item in remote_profiles(account, workspace_id) if item["id"] == profile_id), None)
 
 
-def profile_key(account: Account, profile_id: str, wrapped: str) -> bytes:
+def _key(ws: Workspace) -> bytes:
+    if ws.key is None:
+        raise CloudError("CLOUD_DATA_UNREADABLE", ws.error or "无法解开这个空间的密钥", 409)
+    return ws.key
+
+
+def profile_key(ws: Workspace, profile_id: str, wrapped: str) -> bytes:
     try:
-        return sync_crypto.unwrap(account.workspace_key, wrapped, sync_crypto.profile_key_purpose(profile_id))
+        return sync_crypto.unwrap(_key(ws), wrapped, sync_crypto.profile_key_purpose(profile_id))
     except sync_crypto.SyncCryptoError as exc:
         raise CloudError("CLOUD_DATA_UNREADABLE", "云端这个环境的密钥无法解开", 409) from exc
 
 
-def remote_meta(account: Account, remote: dict[str, Any]) -> dict[str, Any]:
-    key = profile_key(account, remote["id"], remote["wrapped_key"])
+def remote_meta(ws: Workspace, remote: dict[str, Any]) -> dict[str, Any]:
+    key = profile_key(ws, remote["id"], remote["wrapped_key"])
     try:
         return sync_crypto.decrypt_meta(key, remote["id"], remote["meta"])
     except sync_crypto.SyncCryptoError as exc:
         raise CloudError("CLOUD_DATA_UNREADABLE", "云端这个环境的资料无法解开", 409) from exc
 
 
-def acquire_lease(account: Account, profile_id: str, *, timeout: httpx.Timeout = cloud_account.REQUEST_TIMEOUT) -> dict[str, Any]:
+def acquire_lease(
+    account: Account, workspace_id: str, profile_id: str, *, timeout: httpx.Timeout = cloud_account.REQUEST_TIMEOUT
+) -> dict[str, Any]:
     """Claim or renew the right to run the profile; another device's live lease raises PROFILE_IN_USE."""
     return cloud_account.call(
-        account.server_url, "POST", profiles_path(account, profile_id, "/lease"), token=account.token,
+        account.server_url, "POST", profiles_path(workspace_id, profile_id, "/lease"), token=account.token,
         json={"force": False}, timeout=timeout,
     )
 
 
-def release_lease(account: Account, profile_id: str) -> None:
-    cloud_account.call(account.server_url, "DELETE", profiles_path(account, profile_id, "/lease"), token=account.token)
+def release_lease(account: Account, workspace_id: str, profile_id: str) -> None:
+    cloud_account.call(
+        account.server_url, "DELETE", profiles_path(workspace_id, profile_id, "/lease"), token=account.token
+    )
+
+
+def find_workspace(account: Account, workspace_id: str) -> Workspace:
+    found = next((ws for ws in cloud_account.workspaces(account) if ws.id == workspace_id), None)
+    if found is None:
+        raise CloudError("WORKSPACE_NOT_FOUND", "这个空间不存在，或你已不在这个团队", 404)
+    return found
 
 
 # ---------------------------------------------------------------------------
@@ -90,14 +109,30 @@ def tracked(workspace_id: str) -> dict[str, Any]:
         }
 
 
+def all_tracked() -> dict[str, Any]:
+    """Every sync record of this device, by profile."""
+    with db.session() as conn:
+        return {row["profile_id"]: row for row in conn.execute("SELECT * FROM cloud_profiles")}
+
+
+def tracked_in(profile_id: str) -> str | None:
+    """The workspace this device syncs the profile with, if any."""
+    with db.session() as conn:
+        row = conn.execute("SELECT workspace_id FROM cloud_profiles WHERE profile_id=?", (profile_id,)).fetchone()
+    return row["workspace_id"] if row else None
+
+
 def record_synced(
     workspace_id: str, profile_id: str, revision: int, *, digest: str, synced_at: str | None = None
 ) -> None:
     """Remember the revision now on both sides, and the local state it corresponds to.
 
-    ``synced_at`` is when the local data was read and ``digest`` its state_digest.
+    ``synced_at`` is when the local data was read and ``digest`` its state_digest. A profile
+    syncs with one workspace, so a record in another one (moved into a team) is dropped.
     """
     with db.session() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("DELETE FROM cloud_profiles WHERE profile_id=? AND workspace_id<>?", (profile_id, workspace_id))
         conn.execute(
             "INSERT INTO cloud_profiles(workspace_id, profile_id, revision, synced_at, state_digest) "
             "VALUES (?, ?, ?, ?, ?) "
@@ -158,6 +193,23 @@ def local_profiles() -> dict[str, Any]:
         return {row["id"]: row for row in conn.execute("SELECT id, name, updated_at, user_data_dir FROM profiles")}
 
 
+def remove_local(profile_id: str, *, actor: str = "autosync") -> None:
+    """Delete a team profile this account can no longer reach, with its data, and stop syncing it.
+
+    Raises launcher.LaunchError while the profile is running.
+    """
+    with launcher.reserve_profiles_for_data([profile_id]):
+        with db.session() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            directory = None
+            if conn.execute("SELECT 1 FROM profiles WHERE id=?", (profile_id,)).fetchone():
+                directory = recycle.remove_profile_record(conn, profile_id, True)
+            conn.execute("DELETE FROM cloud_profiles WHERE profile_id=?", (profile_id,))
+    if directory is not None:
+        shutil.rmtree(directory, ignore_errors=True)
+    db.log("cloud.team_profile_removed", profile_id, {}, actor=actor)
+
+
 # ---------------------------------------------------------------------------
 # Listing
 # ---------------------------------------------------------------------------
@@ -178,16 +230,30 @@ def _state(row: dict[str, Any], meta_ok: bool, local, sync) -> str:
     return "pending_upload" if pending else "synced"
 
 
+def workspace_view(ws: Workspace) -> dict[str, Any]:
+    return {"id": ws.id, "name": ws.name, "kind": ws.kind, "role": ws.role, "owner_email": ws.owner_email,
+            "member_count": ws.member_count, "error": ws.error}
+
+
 def list_view(account: Account) -> dict[str, Any]:
-    remote = remote_profiles(account)
-    syncs = tracked(account.workspace_id)
+    workspaces = cloud_account.workspaces(account)
     locals_ = local_profiles()
     items = []
-    for row in remote:
+    for ws in workspaces:
+        if ws.key is not None:
+            items.extend(_workspace_items(account, ws, locals_))
+    return {"host_os": cloud_account.host_os(), "workspaces": [workspace_view(ws) for ws in workspaces],
+            "items": items}
+
+
+def _workspace_items(account: Account, ws: Workspace, locals_: dict[str, Any]) -> list[dict[str, Any]]:
+    syncs = tracked(ws.id)
+    items = []
+    for row in remote_profiles(account, ws.id):
         meta: dict[str, Any] = {}
         meta_ok = True
         try:
-            meta = remote_meta(account, row)
+            meta = remote_meta(ws, row)
         except CloudError:
             meta_ok = False
         sync = syncs.get(row["id"])
@@ -195,6 +261,7 @@ def list_view(account: Account) -> dict[str, Any]:
         lease = row.get("lease")
         items.append({
             "id": row["id"],
+            "workspace_id": ws.id,
             "name": meta.get("name") or row["id"],
             "os": meta.get("os") or "",
             "group": meta.get("group") or "",
@@ -210,7 +277,7 @@ def list_view(account: Account) -> dict[str, Any]:
             "updated_by": (row.get("updated_by") or {}).get("device_name", ""),
             "in_use_by": lease["device_name"] if lease and not lease.get("mine") else "",
         })
-    return {"host_os": cloud_account.host_os(), "items": items}
+    return items
 
 
 # ---------------------------------------------------------------------------
@@ -238,11 +305,11 @@ def _chunks(path: Path) -> Iterator[bytes]:
             yield chunk
 
 
-def _put_blob(account: Account, profile_id: str, sealed: Path) -> str:
+def _put_blob(account: Account, workspace_id: str, profile_id: str, sealed: Path) -> str:
     try:
         with cloud_account.http_client(account.server_url, account.token, timeout=cloud_account.TRANSFER_TIMEOUT) as client:
             response = client.put(
-                profiles_path(account, profile_id, "/blob"),
+                profiles_path(workspace_id, profile_id, "/blob"),
                 content=_chunks(sealed),
                 headers={"Content-Type": "application/octet-stream", "Content-Length": str(sealed.stat().st_size)},
             )
@@ -252,21 +319,31 @@ def _put_blob(account: Account, profile_id: str, sealed: Path) -> str:
     return response.json()["data"]["upload_id"]
 
 
-def upload(account: Account, profile_id: str, *, force: bool = False, actor: str = "local") -> dict[str, Any]:
-    """Upload the profile as a new cloud revision.
+def upload(
+    account: Account, ws: Workspace, profile_id: str, *, force: bool = False, actor: str = "local"
+) -> dict[str, Any]:
+    """Upload the profile to ``ws`` as a new cloud revision.
 
     Raises CloudError (REVISION_CONFLICT when the cloud moved on since this device last
-    synced, unless ``force``) and launcher.LaunchError while the profile is running.
+    synced, unless ``force``; TRACKED_ELSEWHERE for a profile that syncs with another
+    workspace) and launcher.LaunchError while the profile is running.
     """
     local = _local_profile(profile_id)
     if local is None:
         raise CloudError("PROFILE_NOT_FOUND", "环境不存在", 404)
-    remote = remote_profile(account, profile_id)
-    sync = tracked(account.workspace_id).get(profile_id)
+    current_ws = tracked_in(profile_id)
+    if current_ws not in (None, ws.id):
+        raise CloudError("TRACKED_ELSEWHERE", "这个环境已经和另一个空间同步", 409, workspace_id=current_ws)
+    return _upload(account, ws, profile_id, local, force=force, actor=actor)
+
+
+def _upload(account: Account, ws: Workspace, profile_id: str, local, *, force: bool, actor: str) -> dict[str, Any]:
+    remote = remote_profile(account, ws.id, profile_id)
+    sync = tracked(ws.id).get(profile_id)
     base_revision = sync["revision"] if sync is not None else 0
     if force:
         base_revision = remote["revision"] if remote else 0
-    key = profile_key(account, profile_id, remote["wrapped_key"]) if remote else sync_crypto.new_key()
+    key = profile_key(ws, profile_id, remote["wrapped_key"]) if remote else sync_crypto.new_key()
     read_at = db.now()
     with tempfile.TemporaryDirectory(dir=cloud_snapshot.staging_dir(), prefix="upload-") as tmp:
         snapshot = Path(tmp) / "snapshot.tgz"
@@ -285,19 +362,49 @@ def upload(account: Account, profile_id: str, *, force: bool = False, actor: str
             "os": cloud_account.host_os(),
             "format": cloud_snapshot.FORMAT,
         }
-        upload_id = _put_blob(account, profile_id, sealed)
+        upload_id = _put_blob(account, ws.id, profile_id, sealed)
         saved = cloud_account.call(
-            account.server_url, "POST", profiles_path(account, profile_id, "/commit"), token=account.token,
+            account.server_url, "POST", profiles_path(ws.id, profile_id, "/commit"), token=account.token,
             json={
                 "base_revision": base_revision,
-                "wrapped_key": sync_crypto.wrap(account.workspace_key, key, sync_crypto.profile_key_purpose(profile_id)),
+                "wrapped_key": sync_crypto.wrap(_key(ws), key, sync_crypto.profile_key_purpose(profile_id)),
                 "meta": sync_crypto.encrypt_meta(key, profile_id, meta),
                 "upload_id": upload_id,
             },
         )
-    record_synced(account.workspace_id, profile_id, saved["revision"], digest=digest, synced_at=read_at)
-    db.log("cloud.upload", profile_id, {"revision": saved["revision"], "force": force, **counts}, actor=actor)
-    return {"id": profile_id, "revision": saved["revision"], "size": saved["blob_size"], **counts}
+    record_synced(ws.id, profile_id, saved["revision"], digest=digest, synced_at=read_at)
+    db.log("cloud.upload", profile_id, {"workspace": ws.id, "revision": saved["revision"], "force": force, **counts},
+           actor=actor)
+    return {"id": profile_id, "workspace_id": ws.id, "revision": saved["revision"], "size": saved["blob_size"], **counts}
+
+
+def move_to_team(account: Account, profile_id: str, team: Workspace) -> dict[str, Any]:
+    """Upload a profile from the personal space to a team, then delete the personal cloud copy.
+
+    The account's other devices follow: they drop the personal copy and pick up the team's.
+    """
+    local = _local_profile(profile_id)
+    if local is None:
+        raise CloudError("PROFILE_NOT_FOUND", "环境不存在", 404)
+    if team.kind != "team" or not team.adds_profiles:
+        raise CloudError("FORBIDDEN", "你在这个团队里不能添加环境", 403)
+    source = tracked_in(profile_id)
+    if source == team.id:
+        raise CloudError("ALREADY_IN_TEAM", "这个环境已经在这个团队里", 409)
+    if source not in (None, account.personal_workspace_id):
+        raise CloudError("TRACKED_ELSEWHERE", "团队里的环境不能移到其他团队", 409, workspace_id=source)
+    old = remote_profile(account, source, profile_id) if source else None
+    result = _upload(account, team, profile_id, local, force=False, actor="local")
+    if old is not None:
+        try:
+            cloud_account.call(account.server_url, "DELETE", profiles_path(source, profile_id), token=account.token,
+                               params={"base_revision": old["revision"]})
+        except CloudError as exc:
+            # The profile now syncs with the team either way; a leftover personal copy can
+            # be deleted from the list later.
+            result["personal_copy_left"] = exc.message
+    db.log("cloud.move_to_team", profile_id, {"team": team.id})
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -305,11 +412,11 @@ def upload(account: Account, profile_id: str, *, force: bool = False, actor: str
 # ---------------------------------------------------------------------------
 
 
-def _download_sealed(account: Account, profile_id: str, remote: dict[str, Any], target: Path) -> int:
+def _download_sealed(account: Account, workspace_id: str, profile_id: str, remote: dict[str, Any], target: Path) -> int:
     digest = hashlib.sha256()
     try:
         with cloud_account.http_client(account.server_url, account.token, timeout=cloud_account.TRANSFER_TIMEOUT) as client:
-            with client.stream("GET", profiles_path(account, profile_id, "/blob")) as response:
+            with client.stream("GET", profiles_path(workspace_id, profile_id, "/blob")) as response:
                 if not response.is_success:
                     response.read()
                     cloud_account.raise_for_response(response, signed_in=True)
@@ -328,22 +435,23 @@ def _download_sealed(account: Account, profile_id: str, remote: dict[str, Any], 
 
 def download(
     account: Account,
+    ws: Workspace,
     profile_id: str,
     *,
     confirm_cross_os: bool = False,
     remote: dict[str, Any] | None = None,
     actor: str = "local",
 ) -> dict[str, Any]:
-    """Replace (or create) the local profile with the cloud revision.
+    """Replace (or create) the local profile with the cloud revision from ``ws``.
 
     Raises CloudError (CROSS_OS_CONFIRM_REQUIRED for a profile last synced on another
     operating system unless confirmed) and launcher.LaunchError while the profile is running.
     """
-    remote = remote or remote_profile(account, profile_id)
+    remote = remote or remote_profile(account, ws.id, profile_id)
     if remote is None:
         raise CloudError("PROFILE_NOT_FOUND", "云端没有这个环境", 404)
-    key = profile_key(account, profile_id, remote["wrapped_key"])
-    meta = remote_meta(account, remote)
+    key = profile_key(ws, profile_id, remote["wrapped_key"])
+    meta = remote_meta(ws, remote)
     host_os = cloud_account.host_os()
     if meta.get("os") and meta["os"] != host_os and not confirm_cross_os:
         raise CloudError(
@@ -355,7 +463,7 @@ def download(
     with tempfile.TemporaryDirectory(dir=cloud_snapshot.staging_dir(), prefix="download-") as tmp:
         sealed = Path(tmp) / "snapshot.msk"
         archive = Path(tmp) / "snapshot.tgz"
-        revision = _download_sealed(account, profile_id, remote, sealed)
+        revision = _download_sealed(account, ws.id, profile_id, remote, sealed)
         try:
             with sealed.open("rb") as src, archive.open("wb") as dst:
                 sync_crypto.decrypt_stream(key, profile_id, src, dst)
@@ -374,9 +482,9 @@ def download(
             summary, digest = _apply_snapshot(settings_api, profile_id, item, snapshot)
         except (cookies.CookieImportError, OSError, sqlite3.Error) as exc:
             raise CloudError("APPLY_FAILED", f"写入环境数据失败：{exc}", 500) from exc
-    record_synced(account.workspace_id, profile_id, revision, digest=digest)
-    db.log("cloud.download", profile_id, {"revision": revision, **summary}, actor=actor)
-    return {"id": profile_id, "revision": revision, **summary}
+    record_synced(ws.id, profile_id, revision, digest=digest)
+    db.log("cloud.download", profile_id, {"workspace": ws.id, "revision": revision, **summary}, actor=actor)
+    return {"id": profile_id, "workspace_id": ws.id, "revision": revision, **summary}
 
 
 def _apply_snapshot(
@@ -409,14 +517,14 @@ def _apply_snapshot(
 # ---------------------------------------------------------------------------
 
 
-def delete(account: Account, profile_id: str) -> dict[str, Any]:
-    remote = remote_profile(account, profile_id)
+def delete(account: Account, workspace_id: str, profile_id: str) -> dict[str, Any]:
+    remote = remote_profile(account, workspace_id, profile_id)
     if remote is None:
         raise CloudError("PROFILE_NOT_FOUND", "云端没有这个环境", 404)
     cloud_account.call(
-        account.server_url, "DELETE", profiles_path(account, profile_id), token=account.token,
+        account.server_url, "DELETE", profiles_path(workspace_id, profile_id), token=account.token,
         params={"base_revision": remote["revision"]},
     )
-    forget(account.workspace_id, profile_id)
-    db.log("cloud.delete", profile_id, {"revision": remote["revision"]})
+    forget(workspace_id, profile_id)
+    db.log("cloud.delete", profile_id, {"workspace": workspace_id, "revision": remote["revision"]})
     return {"id": profile_id, "deleted": True}

@@ -402,13 +402,37 @@ class MoltskinClient:
     def cloud_profiles(self) -> dict[str, Any]:
         return self._request("GET", "/cloud/profiles")
 
-    def cloud_upload(self, profile_id: str, force: bool = False) -> dict[str, Any]:
-        """Upload a stopped profile; ``force`` overwrites a newer revision from another device."""
-        return self._request("POST", f"/cloud/profiles/{profile_id}/upload", json={"force": force})
+    def cloud_upload(self, profile_id: str, force: bool = False, workspace_id: str | None = None) -> dict[str, Any]:
+        """Upload a stopped profile; ``force`` overwrites a newer revision from another device.
 
-    def cloud_download(self, profile_id: str, confirm_cross_os: bool = False) -> dict[str, Any]:
+        ``workspace_id`` names a team for a profile that does not sync yet or syncs with the
+        personal space (which moves it into the team).
+        """
         return self._request(
-            "POST", f"/cloud/profiles/{profile_id}/download", json={"confirm_cross_os": confirm_cross_os}
+            "POST", f"/cloud/profiles/{profile_id}/upload", json={"force": force, "workspace_id": workspace_id}
+        )
+
+    def cloud_download(
+        self, profile_id: str, confirm_cross_os: bool = False, workspace_id: str | None = None
+    ) -> dict[str, Any]:
+        return self._request(
+            "POST", f"/cloud/profiles/{profile_id}/download",
+            json={"confirm_cross_os": confirm_cross_os, "workspace_id": workspace_id},
+        )
+
+    def cloud_create_team(self, name: str) -> dict[str, Any]:
+        return self._request("POST", "/cloud/teams", json={"name": name})
+
+    def cloud_team_members(self, workspace_id: str) -> list[dict[str, Any]]:
+        return self._request("GET", f"/cloud/teams/{workspace_id}/members")
+
+    def cloud_add_member(self, workspace_id: str, email: str, role: str = "member") -> dict[str, Any]:
+        """Add an existing account to a team as ``admin``, ``member`` or ``use_only``."""
+        return self._request("POST", f"/cloud/teams/{workspace_id}/members", json={"email": email, "role": role})
+
+    def cloud_assign_profiles(self, workspace_id: str, user_id: str, profile_ids: list[str]) -> dict[str, Any]:
+        return self._request(
+            "PUT", f"/cloud/teams/{workspace_id}/members/{user_id}/profiles", json={"profile_ids": profile_ids}
         )
 
     def download_backup(self, include_profiles: bool = False) -> bytes:

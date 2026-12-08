@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from ..core import cdp, config, cookies as cookie_store, db, launcher
+from ..core import cdp, config, cookies as cookie_store, db, launcher, team_access
 from .common import get_profile_basic
 
 router = APIRouter(tags=["cookies"])
@@ -59,6 +59,7 @@ def _read_profile_cookies(row: sqlite3.Row, domain: str = "") -> list[dict[str, 
 
 @router.get("/api/v1/profiles/{profile_id}/cookies")
 def list_cookies(profile_id: str, domain: str = ""):
+    team_access.require_editable(profile_id)
     row = get_profile_basic(profile_id)
     items = _read_profile_cookies(row, domain)
     return {"data": {"cookies": items, "total": len(items)}}
@@ -66,6 +67,7 @@ def list_cookies(profile_id: str, domain: str = ""):
 
 @router.get("/api/v1/profiles/{profile_id}/cookies/export")
 def export_cookies(profile_id: str, format: str = "json"):
+    team_access.require_editable(profile_id)
     row = get_profile_basic(profile_id)
     items = _read_profile_cookies(row)
     safe_name = re.sub(r"[^\w\-.]+", "_", row["name"])[:40] or profile_id
@@ -91,6 +93,7 @@ def export_cookies(profile_id: str, format: str = "json"):
 
 @router.put("/api/v1/profiles/{profile_id}/cookies")
 def import_cookies(profile_id: str, payload: CookiePayload):
+    team_access.require_editable(profile_id)
     with _cookie_write_target(profile_id, "导入") as (directory, engine):
         raw = payload.cookies if payload.cookies is not None else payload.text
         if raw is None:
@@ -106,6 +109,7 @@ def import_cookies(profile_id: str, payload: CookiePayload):
 
 @router.post("/api/v1/profiles/{profile_id}/cookies/copy-from/{source_id}")
 def copy_cookies(profile_id: str, source_id: str, mode: str = "merge"):
+    team_access.require_editable(profile_id, source_id)
     with _cookie_write_target(profile_id, "导入") as (directory, target_engine):
         source = get_profile_basic(source_id)
         items = cookie_store.read_cookies(source["user_data_dir"], engine="chromium")
@@ -118,6 +122,7 @@ def copy_cookies(profile_id: str, source_id: str, mode: str = "merge"):
 
 @router.delete("/api/v1/profiles/{profile_id}/cookies")
 def clear_cookies(profile_id: str):
+    team_access.require_editable(profile_id)
     with _cookie_write_target(profile_id, "清除") as (directory, engine):
         result = cookie_store.write_cookies(directory, [], mode="replace", engine=engine)
     db.log("profile.cookies_clear", profile_id, {})

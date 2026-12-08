@@ -1,6 +1,7 @@
 /* ---------------- 账号同步 ---------------- */
-// Settings card (sign-in, cloud profile list) and the per-profile section in the
-// profile detail. All crypto happens in the local service; this file only calls it.
+// Settings card (sign-in, teams, cloud profile list), the team members dialog and the
+// per-profile section in the profile detail. All crypto happens in the local service;
+// this file only calls it.
 
 const CLOUD_OS_LABELS = { macos: "macOS", windows: "Windows", linux: "Linux" };
 const CLOUD_STATE_LABELS = {
@@ -20,8 +21,23 @@ const CLOUD_MODE_TEXT = {
   recover: { submit: "重置密码并登录", hint: "用注册时保存的恢复码设置新密码，其他设备需要用新密码重新登录。" },
 };
 
+const CLOUD_ROLE_LABELS = { owner: "拥有者", admin: "管理员", member: "成员", use_only: "仅使用" };
+const CLOUD_ROLE_RANK = { use_only: 0, member: 1, admin: 2, owner: 3 };
+
 let cloudMode = "login";
 let cloudBusy = false;
+let cloudWorkspaces = [];
+let cloudItems = [];
+let teamOpenId = "";
+let teamMemberList = [];
+
+function cloudSpaceName(ws) {
+  return ws.kind === "personal" ? "个人空间" : ws.name;
+}
+
+function cloudManages(ws) {
+  return ws.role === "owner" || ws.role === "admin";
+}
 
 function cloudSize(bytes) {
   const n = Number(bytes) || 0;
@@ -99,6 +115,7 @@ async function loadCloudAccount() {
       $("cloudWhere").textContent = "";
       $("cloudUsageText").textContent = "";
       $("cloudList").innerHTML = "";
+      $("cloudTeamList").innerHTML = "";
       return;
     }
     if (!data.signed_in) {
@@ -112,6 +129,8 @@ async function loadCloudAccount() {
     // The next time the form shows (after signing out) it should offer a plain sign-in.
     cloudMode = "login";
     renderCloudAccount(data);
+    cloudWorkspaces = data.workspaces || [];
+    renderCloudTeams();
     if ($("cloudRecovery").hidden) showCloudView("account");
     await loadCloudList();
   } catch (err) {
@@ -119,62 +138,210 @@ async function loadCloudAccount() {
   }
 }
 
-function cloudRowActions(item) {
+function cloudRowActions(item, ws) {
+  const id = esc(item.id);
+  const canDelete = cloudManages(ws);
   if (item.state === "unreadable") {
-    return `<button class="btn small danger" type="button" data-cloud-delete="${esc(item.id)}">删除云端副本</button>`;
+    return canDelete ? `<button class="btn small danger" type="button" data-cloud-delete="${id}">删除云端副本</button>` : "";
   }
   const local = Boolean(item.local_name);
   const download = item.state === "not_downloaded" ? "下载到本机"
     : item.state === "deleted_locally" ? "重新下载到本机" : "用云端覆盖本机";
   const primary = item.state === "not_downloaded" || item.state === "cloud_newer";
   const buttons = [
-    `<button class="btn small${primary ? " primary" : ""}" type="button" data-cloud-download="${esc(item.id)}">${download}</button>`,
+    `<button class="btn small${primary ? " primary" : ""}" type="button" data-cloud-download="${id}">${download}</button>`,
   ];
-  if (local) buttons.push(`<button class="btn small" type="button" data-cloud-upload="${esc(item.id)}">上传</button>`);
-  buttons.push(`<button class="btn small danger" type="button" data-cloud-delete="${esc(item.id)}">删除</button>`);
+  if (local) buttons.push(`<button class="btn small" type="button" data-cloud-upload="${id}">上传</button>`);
+  if (canDelete) buttons.push(`<button class="btn small danger" type="button" data-cloud-delete="${id}">删除</button>`);
   return buttons.join("");
+}
+
+function cloudItemRow(item, ws, hostOs) {
+  const dot = CLOUD_STATE_DOTS[item.state] || "";
+  const otherOs = item.os && item.os !== hostOs
+    ? `<span class="cloud-pill warn">${esc(CLOUD_OS_LABELS[item.os] || item.os)}</span>` : "";
+  // One text node per part so each one translates on its own.
+  const meta = [`第 ${item.revision} 版`, cloudSize(item.size)];
+  if (item.updated_by) meta.push(`${item.updated_by} 上传于 ${fmtTime(item.updated_at)}`);
+  const inUse = item.in_use_by ? `<div class="km-state err">${esc(item.in_use_by)} 正在使用</div>` : "";
+  const problem = item.error && item.state !== "synced" ? `<div class="cloud-error">${esc(item.error.message)}</div>` : "";
+  return `
+    <div class="km-row" data-ws="${esc(ws.id)}">
+      <div class="km-main">
+        <span class="km-dot ${dot}" aria-hidden="true"></span>
+        <div class="km-info">
+          <div class="km-title">
+            <span class="km-ver" data-no-i18n>${esc(item.name)}</span>
+            ${item.group ? `<span class="km-channel" data-no-i18n>${esc(item.group)}</span>` : ""}
+            <span class="cloud-pill">${esc(CLOUD_STATE_LABELS[item.state] || item.state)}</span>
+            ${otherOs}
+          </div>
+          <div class="km-desc">${meta.map((part) => `<span>${esc(part)}</span>`).join(" · ")}</div>
+          ${inUse}
+          ${problem}
+        </div>
+      </div>
+      <div class="km-act">${cloudRowActions(item, ws)}</div>
+    </div>`;
+}
+
+function cloudGroupHead(ws) {
+  const role = ws.kind === "team" ? `<span class="cloud-pill">${esc(CLOUD_ROLE_LABELS[ws.role] || ws.role)}</span>` : "";
+  const name = ws.kind === "team"
+    ? `<span data-no-i18n>${esc(ws.name)}</span>` : `<span>${esc(cloudSpaceName(ws))}</span>`;
+  return `<div class="cloud-group-head">${name}${role}</div>`;
 }
 
 async function loadCloudList() {
   const box = $("cloudList");
   try {
     const data = await api("/cloud/profiles");
-    const items = data.items || [];
-    if (!items.length) {
+    cloudItems = data.items || [];
+    cloudWorkspaces = data.workspaces || cloudWorkspaces;
+    if (!cloudItems.length) {
       box.innerHTML = `<div class="st-row-desc cloud-empty">云端还没有环境。打开环境详情，在「云端同步」里上传。</div>`;
       return;
     }
-    box.innerHTML = items.map((item) => {
-      const dot = CLOUD_STATE_DOTS[item.state] || "";
-      const otherOs = item.os && item.os !== data.host_os
-        ? `<span class="cloud-pill warn">${esc(CLOUD_OS_LABELS[item.os] || item.os)}</span>` : "";
-      // One text node per part so each one translates on its own.
-      const meta = [`第 ${item.revision} 版`, cloudSize(item.size)];
-      if (item.updated_by) meta.push(`${item.updated_by} 上传于 ${fmtTime(item.updated_at)}`);
-      const inUse = item.in_use_by ? `<div class="km-state err">${esc(item.in_use_by)} 正在使用</div>` : "";
-      const problem = item.error && item.state !== "synced" ? `<div class="cloud-error">${esc(item.error.message)}</div>` : "";
-      return `
-        <div class="km-row">
-          <div class="km-main">
-            <span class="km-dot ${dot}" aria-hidden="true"></span>
-            <div class="km-info">
-              <div class="km-title">
-                <span class="km-ver" data-no-i18n>${esc(item.name)}</span>
-                ${item.group ? `<span class="km-channel" data-no-i18n>${esc(item.group)}</span>` : ""}
-                <span class="cloud-pill">${esc(CLOUD_STATE_LABELS[item.state] || item.state)}</span>
-                ${otherOs}
-              </div>
-              <div class="km-desc">${meta.map((part) => `<span>${esc(part)}</span>`).join(" · ")}</div>
-              ${inUse}
-              ${problem}
-            </div>
-          </div>
-          <div class="km-act">${cloudRowActions(item)}</div>
-        </div>`;
+    const grouped = cloudWorkspaces.length > 1;
+    box.innerHTML = cloudWorkspaces.map((ws) => {
+      const items = cloudItems.filter((item) => item.workspace_id === ws.id);
+      if (!items.length) return "";
+      return (grouped ? cloudGroupHead(ws) : "") + items.map((item) => cloudItemRow(item, ws, data.host_os)).join("");
     }).join("");
   } catch (err) {
     box.innerHTML = `<div class="km-state err">${esc(err.message)}</div>`;
     if (err.code === "CLOUD_SIGNED_OUT") loadCloudAccount();
+  }
+}
+
+/* ---- teams ---- */
+function renderCloudTeams() {
+  const teams = cloudWorkspaces.filter((ws) => ws.kind === "team");
+  const box = $("cloudTeamList");
+  if (!teams.length) {
+    box.innerHTML = `<div class="st-row-desc cloud-empty">还没有团队。</div>`;
+    return;
+  }
+  box.innerHTML = teams.map((ws) => {
+    const id = esc(ws.id);
+    const meta = [`${ws.member_count} 位成员`];
+    if (ws.role !== "owner") meta.push(`拥有者：${ws.owner_email}`);
+    const buttons = [];
+    if (cloudManages(ws)) buttons.push(`<button class="btn small" type="button" data-team-members="${id}">成员与分配</button>`);
+    if (ws.role === "owner") buttons.push(`<button class="btn small danger" type="button" data-team-delete="${id}">删除团队</button>`);
+    else buttons.push(`<button class="btn small" type="button" data-team-leave="${id}">退出团队</button>`);
+    return `
+      <div class="km-row">
+        <div class="km-main">
+          <span class="km-dot ${ws.error ? "err" : "ok"}" aria-hidden="true"></span>
+          <div class="km-info">
+            <div class="km-title">
+              <span class="km-ver" data-no-i18n>${esc(ws.name)}</span>
+              <span class="cloud-pill">${esc(CLOUD_ROLE_LABELS[ws.role] || ws.role)}</span>
+            </div>
+            <div class="km-desc">${meta.map((part) => `<span>${esc(part)}</span>`).join(" · ")}</div>
+            ${ws.error ? `<div class="cloud-error">${esc(ws.error)}</div>` : ""}
+          </div>
+        </div>
+        <div class="km-act">${buttons.join("")}</div>
+      </div>`;
+  }).join("");
+}
+
+function teamById(id) {
+  return cloudWorkspaces.find((ws) => ws.id === id);
+}
+
+function grantableRoles(actorRole) {
+  return ["admin", "member", "use_only"].filter((role) => CLOUD_ROLE_RANK[role] < CLOUD_ROLE_RANK[actorRole]);
+}
+
+async function openTeam(id) {
+  const ws = teamById(id);
+  if (!ws) return;
+  teamOpenId = id;
+  $("teamTitle").textContent = `团队成员 · ${ws.name}`;
+  $("teamAddRole").innerHTML = grantableRoles(ws.role)
+    .map((role) => `<option value="${role}"${role === "member" ? " selected" : ""}>${esc(CLOUD_ROLE_LABELS[role])}</option>`)
+    .join("");
+  $("teamAddEmail").value = "";
+  openModal("teamMask", $("teamAddEmail"));
+  await loadTeamMembers();
+}
+
+async function loadTeamMembers() {
+  const ws = teamById(teamOpenId);
+  const box = $("teamMembers");
+  if (!ws) return;
+  try {
+    const members = await api(`/cloud/teams/${encodeURIComponent(ws.id)}/members`);
+    if (!teamOpenId || teamOpenId !== ws.id) return;
+    const grantable = grantableRoles(ws.role);
+    box.innerHTML = members.map((m) => {
+      const manageable = !m.self && CLOUD_ROLE_RANK[m.role] < CLOUD_ROLE_RANK[ws.role];
+      const role = manageable
+        ? `<select class="select" data-member-role="${esc(m.user_id)}" aria-label="角色">${grantable
+          .map((r) => `<option value="${r}"${r === m.role ? " selected" : ""}>${esc(CLOUD_ROLE_LABELS[r])}</option>`).join("")}</select>`
+        : `<span class="cloud-pill">${esc(CLOUD_ROLE_LABELS[m.role] || m.role)}</span>`;
+      const access = m.profile_ids
+        ? `<span>分配了 ${m.profile_ids.length} 个环境</span>` : `<span>可以使用全部环境</span>`;
+      const buttons = [];
+      if (m.profile_ids) buttons.push(`<button class="btn small" type="button" data-member-assign="${esc(m.user_id)}">分配环境</button>`);
+      if (manageable) buttons.push(`<button class="btn small danger" type="button" data-member-remove="${esc(m.user_id)}">移出团队</button>`);
+      return `
+        <div class="km-row" data-email="${esc(m.email)}">
+          <div class="km-main">
+            <div class="km-info">
+              <div class="km-title">
+                <span class="km-ver" data-no-i18n>${esc(m.email)}</span>
+                ${m.self ? `<span class="cloud-pill">你</span>` : ""}
+              </div>
+              <div class="km-desc">${access}</div>
+            </div>
+          </div>
+          <div class="km-act">${role}${buttons.join("")}</div>
+        </div>`;
+    }).join("");
+    teamMemberList = members;
+  } catch (err) {
+    box.innerHTML = `<div class="km-state err">${esc(err.message)}</div>`;
+  }
+}
+
+async function assignTeamProfiles(userId) {
+  const ws = teamById(teamOpenId);
+  const member = teamMemberList.find((m) => m.user_id === userId);
+  if (!ws || !member) return;
+  try {
+    const data = await api("/cloud/profiles");
+    cloudItems = data.items || [];
+  } catch (err) {
+    toast(err.message, true);
+    return;
+  }
+  const options = cloudItems.filter((item) => item.workspace_id === ws.id)
+    .map((item) => ({ value: item.id, title: item.name, hint: item.group || "" }));
+  if (!options.length) {
+    toast("团队里还没有环境。先在环境详情的「云端同步」里上传到团队", true);
+    return;
+  }
+  const picked = await askChoose({
+    title: "分配环境",
+    label: `${member.email} 可以使用的环境`,
+    options,
+    values: member.profile_ids || [],
+    multi: true,
+  });
+  if (!picked) return;
+  try {
+    await api(`/cloud/teams/${encodeURIComponent(ws.id)}/members/${encodeURIComponent(userId)}/profiles`, {
+      method: "PUT",
+      body: JSON.stringify({ profile_ids: picked.values }),
+    });
+    toast("已更新分配");
+    await loadTeamMembers();
+  } catch (err) {
+    toast(err.message, true);
   }
 }
 
@@ -234,14 +401,15 @@ async function submitCloudForm(event) {
   }
 }
 
-async function cloudUpload(profileId, force = false) {
+async function cloudUpload(profileId, force = false, workspaceId = null) {
   const p = state.profiles.find((x) => x.id === profileId);
   try {
     const result = await api(`/cloud/profiles/${encodeURIComponent(profileId)}/upload`, {
       method: "POST",
-      body: JSON.stringify({ force }),
+      body: JSON.stringify({ force, workspace_id: workspaceId }),
     });
     toast(`已上传「${p?.name || profileId}」，云端第 ${result.revision} 版`);
+    if (result.personal_copy_left) toast(`个人空间里的云端副本没有删除：${result.personal_copy_left}`, true);
     return true;
   } catch (err) {
     if (err.code === "REVISION_CONFLICT" && !force) {
@@ -251,14 +419,14 @@ async function cloudUpload(profileId, force = false) {
         okText: "仍然覆盖云端",
         danger: true,
       });
-      return ok ? cloudUpload(profileId, true) : false;
+      return ok ? cloudUpload(profileId, true, workspaceId) : false;
     }
     toast(err.message, true);
     return false;
   }
 }
 
-async function cloudDownload(profileId, name, hasLocal) {
+async function cloudDownload(profileId, name, hasLocal, workspaceId = null) {
   if (hasLocal) {
     const ok = await askConfirm({
       title: "用云端版本覆盖本机",
@@ -270,7 +438,7 @@ async function cloudDownload(profileId, name, hasLocal) {
   }
   const request = (confirmCrossOs) => api(`/cloud/profiles/${encodeURIComponent(profileId)}/download`, {
     method: "POST",
-    body: JSON.stringify({ confirm_cross_os: confirmCrossOs }),
+    body: JSON.stringify({ confirm_cross_os: confirmCrossOs, workspace_id: workspaceId }),
   });
   try {
     let result;
@@ -291,7 +459,7 @@ async function cloudDownload(profileId, name, hasLocal) {
   }
 }
 
-async function cloudDelete(profileId, name) {
+async function cloudDelete(profileId, name, workspaceId) {
   const ok = await askConfirm({
     title: "删除云端副本",
     text: `删除后其他设备无法再下载「${esc(name)}」。本机的环境不受影响。`,
@@ -300,7 +468,8 @@ async function cloudDelete(profileId, name) {
   });
   if (!ok) return false;
   try {
-    await api(`/cloud/profiles/${encodeURIComponent(profileId)}`, { method: "DELETE" });
+    await api(`/cloud/profiles/${encodeURIComponent(profileId)}?workspace_id=${encodeURIComponent(workspaceId)}`,
+      { method: "DELETE" });
     toast("已删除云端副本");
     return true;
   } catch (err) {
@@ -387,37 +556,156 @@ $("cloudList").onclick = async (ev) => {
   if (!btn) return;
   const row = btn.closest(".km-row");
   const name = row?.querySelector(".km-ver")?.textContent || "";
+  const ws = row?.dataset.ws || null;
   const id = btn.dataset.cloudDownload || btn.dataset.cloudUpload || btn.dataset.cloudDelete;
   let changed = false;
   if (btn.dataset.cloudDownload) {
     const hasLocal = state.profiles.some((p) => p.id === id);
-    changed = await withCloudButton(btn, "下载中…", () => cloudDownload(id, name, hasLocal));
+    changed = await withCloudButton(btn, "下载中…", () => cloudDownload(id, name, hasLocal, ws));
   } else if (btn.dataset.cloudUpload) {
-    changed = await withCloudButton(btn, "上传中…", () => cloudUpload(id));
+    changed = await withCloudButton(btn, "上传中…", () => cloudUpload(id, false, ws));
   } else {
-    changed = await cloudDelete(id, name);
+    changed = await cloudDelete(id, name, ws);
   }
   if (changed) await loadCloudAccount();
 };
 
+$("cloudTeamCreate").onclick = async () => {
+  const name = await askText({
+    title: "创建团队",
+    label: "团队名称",
+    hint: "团队名称和成员邮箱以明文保存在同步服务器上；环境的内容仍然端对端加密。",
+  });
+  if (!name || !name.trim()) return;
+  try {
+    await api("/cloud/teams", { method: "POST", body: JSON.stringify({ name: name.trim() }) });
+    toast(`已创建团队「${name.trim()}」`);
+    await loadCloudAccount();
+  } catch (err) {
+    toast(err.message, true);
+  }
+};
+$("cloudTeamList").onclick = async (ev) => {
+  const btn = ev.target.closest("[data-team-members], [data-team-leave], [data-team-delete]");
+  if (!btn) return;
+  const id = btn.dataset.teamMembers || btn.dataset.teamLeave || btn.dataset.teamDelete;
+  const ws = teamById(id);
+  if (!ws) return;
+  if (btn.dataset.teamMembers) {
+    openTeam(id);
+    return;
+  }
+  const leaving = Boolean(btn.dataset.teamLeave);
+  const ok = await askConfirm(leaving ? {
+    title: "退出团队",
+    text: `退出「${esc(ws.name)}」后，这个团队的环境会从本机删除，需要拥有者或管理员重新添加你才能再使用。`,
+    okText: "退出团队",
+    danger: true,
+  } : {
+    title: "删除团队",
+    text: `「${esc(ws.name)}」的云端环境会全部删除，成员电脑上的副本也会被删除。你本机的环境会保留，只是不再同步。`,
+    okText: "删除团队",
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    await api(leaving ? `/cloud/teams/${encodeURIComponent(id)}/leave` : `/cloud/teams/${encodeURIComponent(id)}`,
+      { method: leaving ? "POST" : "DELETE" });
+    toast(leaving ? "已退出团队" : "已删除团队");
+    await loadCloudAccount();
+  } catch (err) {
+    toast(err.message, true);
+  }
+};
+$("teamAddForm").onsubmit = async (ev) => {
+  ev.preventDefault();
+  const email = $("teamAddEmail").value.trim();
+  if (!email) return toast("请填写邮箱", true);
+  const btn = $("teamAddBtn");
+  await withCloudButton(btn, "添加中…", async () => {
+    try {
+      await api(`/cloud/teams/${encodeURIComponent(teamOpenId)}/members`, {
+        method: "POST",
+        body: JSON.stringify({ email, role: $("teamAddRole").value }),
+      });
+      $("teamAddEmail").value = "";
+      toast(`已添加 ${email}`);
+      await loadTeamMembers();
+      loadCloudAccount();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+};
+$("teamMembers").onchange = async (ev) => {
+  const select = ev.target.closest("[data-member-role]");
+  if (!select) return;
+  try {
+    await api(`/cloud/teams/${encodeURIComponent(teamOpenId)}/members/${encodeURIComponent(select.dataset.memberRole)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ role: select.value }),
+    });
+    toast("已修改角色");
+  } catch (err) {
+    toast(err.message, true);
+  }
+  await loadTeamMembers();
+};
+$("teamMembers").onclick = async (ev) => {
+  const btn = ev.target.closest("[data-member-assign], [data-member-remove]");
+  if (!btn) return;
+  if (btn.dataset.memberAssign) {
+    await assignTeamProfiles(btn.dataset.memberAssign);
+    return;
+  }
+  const email = btn.closest(".km-row")?.dataset.email || "";
+  const ok = await askConfirm({
+    title: "移出团队",
+    text: `${esc(email)} 将不能再使用这个团队的环境，对方电脑上的副本会在下次同步时删除。已经复制走的数据无法收回，必要时请修改环境里账号的密码。`,
+    okText: "移出团队",
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    await api(`/cloud/teams/${encodeURIComponent(teamOpenId)}/members/${encodeURIComponent(btn.dataset.memberRemove)}`,
+      { method: "DELETE" });
+    toast(`已将 ${email} 移出团队`);
+    await loadTeamMembers();
+    loadCloudAccount();
+  } catch (err) {
+    toast(err.message, true);
+  }
+};
+
 /* ---- profile detail section ---- */
 let cloudDetailRequest = 0;
+let cloudDetailTeams = [];
 async function loadCloudDetail(id) {
   const request = ++cloudDetailRequest;
   const text = $("cloudDetailState");
   const upload = $("cloudUploadBtn");
+  const team = $("cloudTeamBtn");
   const download = $("cloudDownloadBtn");
   const signIn = $("cloudSignInBtn");
   text.textContent = "查询中…";
   upload.hidden = false;
   upload.disabled = true;
+  team.hidden = true;
   download.hidden = true;
   signIn.hidden = true;
   try {
     const data = await api("/cloud/profiles");
     if (request !== cloudDetailRequest || detailId !== id) return;
     const item = (data.items || []).find((x) => x.id === id);
+    const ws = item && (data.workspaces || []).find((w) => w.id === item.workspace_id);
+    // Teams this account may add profiles to; a profile already in a team stays there.
+    cloudDetailTeams = (data.workspaces || []).filter((w) => w.kind === "team" && w.role !== "use_only" && !w.error);
     upload.disabled = false;
+    if (!item || ws?.kind !== "team") {
+      team.hidden = !cloudDetailTeams.length;
+      team.textContent = item ? "移到团队" : "上传到团队";
+      team.dataset.mode = item ? "move" : "upload";
+    }
     if (!item) {
       text.textContent = "还没有上传到云端。上传后，同一账号的其他设备可以下载这个环境。";
       return;
@@ -434,7 +722,13 @@ async function loadCloudDetail(id) {
     if (item.error && !["synced", "conflict"].includes(item.state)) parts.push(item.error.message);
     if (item.updated_by && item.state !== "unreadable") parts.push(`${item.updated_by} 上传于 ${fmtTime(item.updated_at)}`);
     if (item.in_use_by) parts.push(`${item.in_use_by} 正在使用`);
-    text.innerHTML = parts.map((part) => `<span>${esc(part)}</span>`).join(" · ");
+    if (ws?.role === "use_only") parts.push("仅使用：可以打开浏览器，登录状态会同步回团队；不能修改设置、导出 Cookie、复制或删除");
+    const html = parts.map((part) => `<span>${esc(part)}</span>`);
+    if (ws?.kind === "team") {
+      // The team name is user data, so it gets its own node that translation leaves alone.
+      html.unshift(`<span>团队</span> <span data-no-i18n>${esc(ws.name)}</span> · <span>${esc(CLOUD_ROLE_LABELS[ws.role] || ws.role)}</span>`);
+    }
+    text.innerHTML = html.join(" · ");
     download.hidden = item.state === "unreadable";
   } catch (err) {
     if (request !== cloudDetailRequest || detailId !== id) return;
@@ -449,6 +743,21 @@ async function loadCloudDetail(id) {
   }
 }
 
+$("cloudTeamBtn").onclick = async () => {
+  const id = detailId;
+  if (!id || !cloudDetailTeams.length) return;
+  const moving = $("cloudTeamBtn").dataset.mode === "move";
+  const picked = await askChoose({
+    title: moving ? "移到团队" : "上传到团队",
+    label: moving ? "移过去后，个人空间里的云端副本会删除，这个账号的其他设备改为跟随团队同步" : "选择团队",
+    options: cloudDetailTeams.map((w) => ({ value: w.id, label: w.name })),
+    value: cloudDetailTeams[0].id,
+  });
+  if (!picked?.value) return;
+  if (await withCloudButton($("cloudTeamBtn"), "上传中…", () => cloudUpload(id, false, picked.value))) {
+    loadCloudDetail(id);
+  }
+};
 $("cloudUploadBtn").onclick = async () => {
   const id = detailId;
   if (!id) return;

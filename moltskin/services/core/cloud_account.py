@@ -2,8 +2,11 @@
 
 Signing in derives the keys from the password on this device (see ``sync_crypto``); the
 server only ever sees an auth key and wrapped keys. The device token and the unlocked
-workspace key are kept in the local database encrypted by ``secret_store`` (Keychain or
+account key are kept in the local database encrypted by ``secret_store`` (Keychain or
 DPAPI backed), so syncing does not ask for the password again. Signing out deletes them.
+
+The account key opens the personal workspace key and the account's private key, which in
+turn opens the keys of teams other members added this account to.
 """
 
 from __future__ import annotations
@@ -47,11 +50,41 @@ class CloudError(Exception):
 class Account:
     server_url: str
     email: str
+    user_id: str
     device_id: str
     device_name: str
-    workspace_id: str
+    personal_workspace_id: str
     token: str
-    workspace_key: bytes
+    account_key: bytes
+
+
+@dataclass(frozen=True)
+class Workspace:
+    """A personal space or team the account belongs to, with its key unlocked when possible."""
+
+    id: str
+    name: str
+    kind: str  # personal | team
+    role: str  # owner | admin | member | use_only
+    owner_email: str
+    member_count: int
+    key: bytes | None
+    error: str | None = None
+
+    @property
+    def manages(self) -> bool:
+        return self.role in ("owner", "admin")
+
+    @property
+    def adds_profiles(self) -> bool:
+        return self.role != "use_only"
+
+
+@dataclass(frozen=True)
+class Overview:
+    quota_bytes: int
+    used_bytes: int
+    workspaces: list[Workspace]
 
 
 def normalize_server(raw: str) -> str:
@@ -129,10 +162,10 @@ def call(server_url: str, method: str, path: str, *, token: str | None = None, j
 
 
 def _personal_workspace(account_data: dict[str, Any]) -> dict[str, Any]:
-    owned = [ws for ws in account_data.get("workspaces") or [] if ws.get("role") == "owner"]
-    if not owned:
+    personal = [ws for ws in account_data.get("workspaces") or [] if ws.get("kind", "personal") == "personal"]
+    if not personal:
         raise CloudError("WORKSPACE_NOT_FOUND", "这个账号没有可用的同步空间", 409)
-    return owned[0]
+    return personal[0]
 
 
 def _finish_sign_in(server_url: str, email: str, issued: dict[str, Any], account_key: bytes) -> Account:
@@ -140,20 +173,90 @@ def _finish_sign_in(server_url: str, email: str, issued: dict[str, Any], account
     info = call(server_url, "GET", "/api/v1/account", token=token)
     workspace = _personal_workspace(info)
     try:
-        workspace_key = sync_crypto.unwrap(account_key, workspace["wrapped_workspace_key"], sync_crypto.WORKSPACE_KEY)
+        sync_crypto.unwrap(account_key, workspace["wrapped_workspace_key"], sync_crypto.WORKSPACE_KEY)
     except sync_crypto.SyncCryptoError as exc:
         raise CloudError("KEY_MISMATCH", "无法解开同步空间的密钥，账号数据可能已损坏", 409) from exc
+    if not info.get("keypair"):
+        # Accounts created before teams get the key pair other members seal team keys to.
+        call(server_url, "PUT", "/api/v1/account/keypair", token=token, json=sync_crypto.new_keypair(account_key))
     account = Account(
         server_url=server_url,
         email=email,
+        user_id=info["user"]["id"],
         device_id=issued["device_id"],
         device_name=device_info()["name"],
-        workspace_id=workspace["id"],
+        personal_workspace_id=workspace["id"],
         token=token,
-        workspace_key=workspace_key,
+        account_key=account_key,
     )
     _save(account)
     return account
+
+
+def _workspace_key(account: Account, row: dict[str, Any], private_key) -> bytes:
+    if row.get("key_wrapping") == "public":
+        return sync_crypto.open_sealed(private_key(), row["wrapped_workspace_key"],
+                                       sync_crypto.workspace_key_purpose(row["id"]))
+    return sync_crypto.unwrap(account.account_key, row["wrapped_workspace_key"], sync_crypto.WORKSPACE_KEY)
+
+
+def overview(account: Account) -> Overview:
+    """Usage and the workspaces this account belongs to, with their keys unlocked.
+
+    Also refreshes the local copy of the workspace list (see ``remember_workspaces``).
+    """
+    info = call(account.server_url, "GET", "/api/v1/account", token=account.token)
+    cached: list[bytes] = []
+
+    def private_key() -> bytes:
+        if not cached:
+            keypair = info.get("keypair") or {}
+            cached.append(sync_crypto.unwrap_private_key(account.account_key, keypair.get("wrapped_private_key") or ""))
+        return cached[0]
+
+    workspaces = []
+    for row in info.get("workspaces") or []:
+        key, error = None, None
+        try:
+            key = _workspace_key(account, row, private_key)
+        except (sync_crypto.SyncCryptoError, ValueError):
+            error = "无法解开这个空间的密钥"
+        workspaces.append(Workspace(
+            id=row["id"], name=row["name"], kind=row.get("kind", "personal"), role=row["role"],
+            owner_email=row.get("owner_email", ""), member_count=int(row.get("member_count") or 1),
+            key=key, error=error,
+        ))
+    remember_workspaces(workspaces)
+    return Overview(quota_bytes=info["quota_bytes"], used_bytes=info["used_bytes"], workspaces=workspaces)
+
+
+def workspaces(account: Account) -> list[Workspace]:
+    return overview(account).workspaces
+
+
+def remember_workspaces(current: list[Workspace]) -> None:
+    """Record the workspaces as the server listed them; missing ones are handled by sync."""
+    with db.session() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        for ws in current:
+            conn.execute(
+                "INSERT INTO cloud_workspaces(id, name, kind, role, updated_at) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(id) DO UPDATE SET name=excluded.name, kind=excluded.kind, role=excluded.role, "
+                "updated_at=excluded.updated_at",
+                (ws.id, ws.name, ws.kind, ws.role, db.now()),
+            )
+
+
+def known_workspaces() -> dict[str, Any]:
+    with db.session() as conn:
+        return {row["id"]: row for row in conn.execute("SELECT * FROM cloud_workspaces")}
+
+
+def forget_workspace(workspace_id: str) -> None:
+    with db.session() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("DELETE FROM cloud_profiles WHERE workspace_id=?", (workspace_id,))
+        conn.execute("DELETE FROM cloud_workspaces WHERE id=?", (workspace_id,))
 
 
 def register(server_url: str, invite_code: str, email: str, password: str) -> tuple[Account, str]:
@@ -241,19 +344,20 @@ def current() -> Account | None:
         return None
     try:
         token = secret_store.decrypt(row["device_token"]) or ""
-        workspace_key = sync_crypto.unb64(secret_store.decrypt(row["workspace_key"]) or "")
+        account_key = sync_crypto.unb64(secret_store.decrypt(row["account_key"]) or "")
     except ValueError as exc:
         raise CloudError("CLOUD_KEYS_UNREADABLE", "本机保存的同步密钥无法解开（系统钥匙串可能已重置），请退出后重新登录", 409) from exc
-    if not token or len(workspace_key) != sync_crypto.KEY_BYTES:
+    if not token or len(account_key) != sync_crypto.KEY_BYTES:
         raise CloudError("CLOUD_KEYS_UNREADABLE", "本机保存的同步密钥不完整，请退出后重新登录", 409)
     return Account(
         server_url=row["server_url"],
         email=row["email"],
+        user_id=row["user_id"],
         device_id=row["device_id"],
         device_name=row["device_name"],
-        workspace_id=row["workspace_id"],
+        personal_workspace_id=row["personal_workspace_id"],
         token=token,
-        workspace_key=workspace_key,
+        account_key=account_key,
     )
 
 
@@ -269,23 +373,18 @@ def _require_signed_out() -> None:
         raise CloudError("CLOUD_SIGNED_IN", "已登录同步账号，请先退出登录", 409)
 
 
-def usage(account: Account) -> dict[str, Any]:
-    info = call(account.server_url, "GET", "/api/v1/account", token=account.token)
-    return {"quota_bytes": info["quota_bytes"], "used_bytes": info["used_bytes"]}
-
-
 def _save(account: Account) -> None:
+    # Bookkeeping of workspaces this account is not in (another account's, or a team it left)
+    # is cleared by the next sync pass, which also removes the local copies of team profiles.
     with db.session() as conn:
         conn.execute("BEGIN IMMEDIATE")
         conn.execute("DELETE FROM cloud_account")
-        # Sync bookkeeping of another account's workspace means nothing here; signing back in
-        # to the same account keeps it, so profiles stay synced across a sign-out.
-        conn.execute("DELETE FROM cloud_profiles WHERE workspace_id != ?", (account.workspace_id,))
         conn.execute(
-            "INSERT INTO cloud_account(id, server_url, email, device_id, device_name, workspace_id, device_token, "
-            "workspace_key, signed_in_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (account.server_url, account.email, account.device_id, account.device_name, account.workspace_id,
-             secret_store.encrypt(account.token), secret_store.encrypt(sync_crypto.b64(account.workspace_key)), db.now()),
+            "INSERT INTO cloud_account(id, server_url, email, user_id, device_id, device_name, personal_workspace_id, "
+            "device_token, account_key, signed_in_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (account.server_url, account.email, account.user_id, account.device_id, account.device_name,
+             account.personal_workspace_id, secret_store.encrypt(account.token),
+             secret_store.encrypt(sync_crypto.b64(account.account_key)), db.now()),
         )
     db.log("cloud.sign_in", None, {"server": account.server_url, "email": account.email})
 

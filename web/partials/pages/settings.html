@@ -426,7 +426,18 @@
                   </div>
                   <button type="button" class="st-switch" role="switch" aria-checked="true" id="cloudAutoSwitch" aria-labelledby="cloudAutoLabel"></button>
                 </div>
-                <div class="km-list" id="cloudList" aria-live="polite"></div>
+                <div class="cloud-section">
+                  <div class="cloud-section-head">
+                    <span class="st-row-label" id="cloudTeamsLabel">团队</span>
+                    <button class="btn small" type="button" id="cloudTeamCreate">创建团队</button>
+                  </div>
+                  <p class="st-row-desc">把环境上传或移到团队后，拥有者和管理员可以使用团队的全部环境，成员只能使用分配给他们的环境。被移出团队或取消分配后，对方电脑上的副本会被删除。</p>
+                  <div class="km-list" id="cloudTeamList" aria-labelledby="cloudTeamsLabel"></div>
+                </div>
+                <div class="cloud-section">
+                  <div class="cloud-section-head"><span class="st-row-label" id="cloudListLabel">云端环境</span></div>
+                  <div class="km-list" id="cloudList" aria-live="polite" aria-labelledby="cloudListLabel"></div>
+                </div>
               </div>
             </div>
           </div>

@@ -20,7 +20,10 @@ def test_new_account_keys_open_with_the_password_and_the_recovery_code():
     assert crypto.b64(recovery.auth_key) == request["recovery_auth_key"]
     assert crypto.unwrap(recovery.wrap_key, request["recovery_wrapped_key"], crypto.ACCOUNT_KEY) == account.account_key
     workspace_key = crypto.unwrap(account.account_key, request["wrapped_workspace_key"], crypto.WORKSPACE_KEY)
-    assert workspace_key == account.workspace_key
+    assert len(workspace_key) == crypto.KEY_BYTES
+    private_key = crypto.unwrap_private_key(account.account_key, request["keypair"]["wrapped_private_key"])
+    sealed = crypto.seal(request["keypair"]["public_key"], b"k" * 32, "check")
+    assert crypto.open_sealed(private_key, sealed, "check") == b"k" * 32
 
     # The server only ever receives the auth key; it must not unlock anything.
     assert login.auth_key != login.wrap_key
@@ -104,3 +107,28 @@ def test_blob_tampering_reordering_and_truncation_are_detected():
             crypto.decrypt_stream(key, "sp_one_profile", io.BytesIO(broken), io.BytesIO())
     with pytest.raises(crypto.SyncCryptoError):
         crypto.decrypt_stream(key, "sp_two_profile", io.BytesIO(raw), io.BytesIO())
+
+
+def test_a_sealed_team_key_opens_only_for_its_recipient_and_its_team():
+    member_key = crypto.new_key()
+    member = crypto.new_keypair(member_key)
+    team_key = crypto.new_key()
+    sealed = crypto.seal(member["public_key"], team_key, crypto.workspace_key_purpose("ws_team"))
+    private_key = crypto.unwrap_private_key(member_key, member["wrapped_private_key"])
+    assert crypto.open_sealed(private_key, sealed, crypto.workspace_key_purpose("ws_team")) == team_key
+    assert crypto.seal(member["public_key"], team_key, "x") != crypto.seal(member["public_key"], team_key, "x")
+
+    # Another account's private key, another team, or altered bytes do not open it.
+    stranger = crypto.unwrap_private_key(member_key, crypto.new_keypair(member_key)["wrapped_private_key"])
+    raw = bytearray(crypto.unb64(sealed))
+    raw[-1] ^= 1
+    for key, blob, purpose in ((stranger, sealed, crypto.workspace_key_purpose("ws_team")),
+                               (private_key, sealed, crypto.workspace_key_purpose("ws_other")),
+                               (private_key, crypto.b64(bytes(raw)), crypto.workspace_key_purpose("ws_team")),
+                               (private_key, crypto.b64(b"short"), crypto.workspace_key_purpose("ws_team"))):
+        with pytest.raises(crypto.SyncCryptoError):
+            crypto.open_sealed(key, blob, purpose)
+    with pytest.raises(crypto.SyncCryptoError):
+        crypto.unwrap_private_key(crypto.new_key(), member["wrapped_private_key"])
+    with pytest.raises(crypto.SyncCryptoError):
+        crypto.seal(crypto.b64(b"not a key"), team_key, "x")

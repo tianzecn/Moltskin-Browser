@@ -26,7 +26,13 @@ PASSWORD = "correct horse battery"
 
 
 class FakeSyncServer:
-    """Just enough of the sync server protocol, keeping only what a real server would see."""
+    """Just enough of the sync server protocol, keeping only what a real server would see.
+
+    Workspaces have members with roles; members and use-only members reach only the
+    profiles assigned to them, as on the real server.
+    """
+
+    MANAGERS = ("owner", "admin")
 
     def __init__(self):
         self.invites = {INVITE}
@@ -34,6 +40,7 @@ class FakeSyncServer:
         self.devices: dict[str, dict] = {}
         self.workspaces: dict[str, dict] = {}
         self.profiles: dict[tuple[str, str], dict] = {}
+        self.access: set[tuple[str, str, str]] = set()  # (workspace, profile, email)
         self.uploads: dict[str, dict] = {}
         self.requests: list[httpx.Request] = []
 
@@ -52,36 +59,53 @@ class FakeSyncServer:
             if body["invite_code"] not in self.invites:
                 return self.error(403, "INVALID_INVITE", "邀请码无效或已被使用")
             self.invites.discard(body["invite_code"])
-            workspace_id = f"ws_{len(self.workspaces) + 1}"
             self.users[body["email"]] = {**body, "id": f"usr_{len(self.users) + 1}"}
-            self.workspaces[workspace_id] = {"owner": body["email"], "wrapped": body["wrapped_workspace_key"]}
-            return self.ok({**self.issue(body["email"], body["device"]), "user": {"email": body["email"]}})
+            self.add_workspace("个人空间", "personal", body["email"], body["wrapped_workspace_key"])
+            return self.ok({**self.issue(body["email"], body["device"]), "user": self.user_view(body["email"])})
         if path == "/api/v1/auth/login":
             user = self.users.get(body["email"])
             if user is None or user["auth_key"] != body["auth_key"]:
                 return self.error(401, "INVALID_CREDENTIALS", "邮箱或密码错误")
-            return self.ok({**self.issue(body["email"], body["device"]), "user": {"email": body["email"]},
+            return self.ok({**self.issue(body["email"], body["device"]), "user": self.user_view(body["email"]),
                             "kdf": user["kdf"], "wrapped_account_key": user["wrapped_account_key"]})
         device = self.devices.get(request.headers.get("authorization", "")[7:])
         if device is None:
             return self.error(401, "UNAUTHORIZED", "登录已失效，请重新登录")
+        email = device["email"]
         if path == "/api/v1/auth/logout":
             self.devices = {token: d for token, d in self.devices.items() if d is not device}
             return self.ok({"logged_out": True})
         if path == "/api/v1/account":
-            workspaces = [{"id": ws, "name": "个人空间", "role": "owner", "wrapped_workspace_key": w["wrapped"]}
-                          for ws, w in self.workspaces.items() if w["owner"] == device["email"]]
-            used = sum(len(p["blob"]) for p in self.profiles.values())
-            return self.ok({"device_id": device["id"], "quota_bytes": 2 << 30, "used_bytes": used, "workspaces": workspaces})
-        parts = path.split("/")  # /api/v1/workspaces/{ws}/profiles[/{id}[/blob|/commit]]
+            return self.ok(self.account_view(device))
+        if path == "/api/v1/account/keypair":
+            self.users[email]["keypair"] = body
+            return self.ok({"public_key": body["public_key"]})
+        if path == "/api/v1/workspaces":
+            workspace_id = self.add_workspace(body["name"], "team", email, body["wrapped_workspace_key"])
+            return self.ok({"id": workspace_id, "name": body["name"], "kind": "team", "role": "owner"})
+        parts = path.split("/")  # /api/v1/workspaces/{ws}[/profiles|/members ...]
         workspace_id = parts[4]
-        if self.workspaces[workspace_id]["owner"] != device["email"]:
+        ws = self.workspaces.get(workspace_id)
+        member = ws["members"].get(email) if ws else None
+        if member is None:
             return self.error(404, "WORKSPACE_NOT_FOUND", "空间不存在")
+        role = member["role"]
+        if len(parts) == 5 and method == "DELETE":
+            del self.workspaces[workspace_id]
+            self.profiles = {key: row for key, row in self.profiles.items() if key[0] != workspace_id}
+            return self.ok({"deleted": workspace_id})
+        if parts[5] == "members":
+            return self.members_route(method, parts, body, workspace_id, ws, email, role)
         if len(parts) == 6:
-            return self.ok([self.view(pid, row, device) for (ws, pid), row in self.profiles.items() if ws == workspace_id])
+            return self.ok([self.view(pid, row, device) for (wid, pid), row in self.profiles.items()
+                            if wid == workspace_id and self.reaches(workspace_id, pid, email, role)])
         profile_id = parts[6]
         action = parts[7] if len(parts) > 7 else ""
         row = self.profiles.get((workspace_id, profile_id))
+        if row is not None and not self.reaches(workspace_id, profile_id, email, role):
+            return self.error(404, "PROFILE_NOT_FOUND", "云端没有这个环境")
+        if row is None and action in ("blob", "commit") and role == "use_only":
+            return self.error(403, "FORBIDDEN", "仅使用权限不能向团队上传新环境")
         if action == "blob" and method == "PUT":
             upload_id = f"up_{secrets.token_hex(4)}"
             self.uploads[upload_id] = {"profile": profile_id, "device": device["id"], "data": request.content}
@@ -101,10 +125,12 @@ class FakeSyncServer:
                 "blob": upload["data"], "sha": hashlib.sha256(upload["data"]).hexdigest(),
                 "updated_by": device["name"], "lease": row.get("lease") if row else None,
             }
+            if row is None and role not in self.MANAGERS:
+                self.access.add((workspace_id, profile_id, email))
             return self.ok(self.view(profile_id, self.profiles[(workspace_id, profile_id)], device))
+        if row is None:
+            return self.error(404, "PROFILE_NOT_FOUND", "云端没有这个环境")
         if action == "lease":
-            if row is None:
-                return self.error(404, "PROFILE_NOT_FOUND", "云端没有这个环境")
             if method == "POST":
                 if row.get("lease") and row["lease"] != device["id"] and not body.get("force"):
                     return self.error(409, "PROFILE_IN_USE", "该环境正在设备「其他电脑」上使用")
@@ -114,9 +140,69 @@ class FakeSyncServer:
                 row["lease"] = None
             return self.ok({"released": True})
         if method == "DELETE":
+            if role not in self.MANAGERS:
+                return self.error(403, "FORBIDDEN", "只有团队拥有者和管理员可以删除云端环境")
             del self.profiles[(workspace_id, profile_id)]
             return self.ok({"deleted": profile_id})
         raise AssertionError(f"unexpected request {method} {path}")
+
+    def members_route(self, method, parts, body, workspace_id, ws, email, role):
+        target = next((e for e, u in self.users.items() if len(parts) > 6 and u["id"] == parts[6]), None)
+        if method == "DELETE" and target == email:
+            del ws["members"][email]  # leaving
+            return self.ok({"removed": self.users[email]["id"]})
+        if role not in self.MANAGERS:
+            return self.error(403, "FORBIDDEN", "只有团队拥有者和管理员可以管理成员")
+        if len(parts) == 6 and method == "GET":
+            return self.ok([
+                {"user_id": self.users[e]["id"], "email": e, "role": m["role"], "self": e == email,
+                 "profile_ids": sorted(p for w, p, who in self.access if w == workspace_id and who == e)}
+                for e, m in ws["members"].items()
+            ])
+        if parts[-1] == "lookup":
+            user = self.users.get(body["email"])
+            if user is None:
+                return self.error(404, "USER_NOT_FOUND", "这个邮箱还没有注册 Moltskin 同步账号")
+            return self.ok({"user_id": user["id"], "email": body["email"], "public_key": user["keypair"]["public_key"]})
+        if len(parts) == 6 and method == "POST":
+            new = next(e for e, u in self.users.items() if u["id"] == body["user_id"])
+            ws["members"][new] = {"role": body["role"], "wrapped": body["wrapped_workspace_key"], "key_wrapping": "public"}
+            return self.ok({"user_id": body["user_id"], "email": new, "role": body["role"]})
+        if parts[-1] == "profiles":
+            self.access = {a for a in self.access if not (a[0] == workspace_id and a[2] == target)}
+            self.access |= {(workspace_id, pid, target) for pid in body["profile_ids"]}
+            return self.ok({"user_id": parts[6], "profile_ids": body["profile_ids"]})
+        if method == "PATCH":
+            ws["members"][target]["role"] = body["role"]
+            return self.ok({"user_id": parts[6], "role": body["role"]})
+        if method == "DELETE":
+            del ws["members"][target]
+            return self.ok({"removed": parts[6]})
+        raise AssertionError(f"unexpected members request {method} {parts}")
+
+    def add_workspace(self, name, kind, owner, wrapped):
+        workspace_id = f"ws_{len(self.workspaces) + 1}"
+        self.workspaces[workspace_id] = {"name": name, "kind": kind, "owner": owner,
+                                         "members": {owner: {"role": "owner", "wrapped": wrapped, "key_wrapping": "account"}}}
+        return workspace_id
+
+    def reaches(self, workspace_id, profile_id, email, role):
+        return role in self.MANAGERS or (workspace_id, profile_id, email) in self.access
+
+    def user_view(self, email):
+        return {"id": self.users[email]["id"], "email": email}
+
+    def account_view(self, device):
+        email = device["email"]
+        workspaces = [
+            {"id": wid, "name": ws["name"], "kind": ws["kind"], "role": ws["members"][email]["role"],
+             "wrapped_workspace_key": ws["members"][email]["wrapped"], "key_wrapping": ws["members"][email]["key_wrapping"],
+             "owner_email": ws["owner"], "member_count": len(ws["members"])}
+            for wid, ws in self.workspaces.items() if email in ws["members"]
+        ]
+        used = sum(len(p["blob"]) for (wid, _), p in self.profiles.items() if self.workspaces[wid]["owner"] == email)
+        return {"user": self.user_view(email), "device_id": device["id"], "keypair": self.users[email].get("keypair"),
+                "quota_bytes": 2 << 30, "used_bytes": used, "workspaces": workspaces}
 
     def issue(self, email, device):
         token = secrets.token_urlsafe(16)
@@ -220,7 +306,7 @@ def test_register_sign_in_and_out_keep_the_password_and_keys_off_the_server(clie
 
     with db.session() as conn:
         row = conn.execute("SELECT * FROM cloud_account").fetchone()
-    assert secret_store.is_encrypted(row["device_token"]) and secret_store.is_encrypted(row["workspace_key"])
+    assert secret_store.is_encrypted(row["device_token"]) and secret_store.is_encrypted(row["account_key"])
     sent = b"".join(request.content for request in server.requests)
     assert PASSWORD.encode() not in sent and registered["recovery_code"].encode() not in sent
 
@@ -490,7 +576,7 @@ def test_closing_a_synced_profile_uploads_it_and_releases_the_lease(client, serv
     mark_running(profile["id"])
     mark_running(untouched["id"])
     autosync.sync_once(account())
-    row = server.profiles[(account().workspace_id, profile["id"])]
+    row = server.profiles[(account().personal_workspace_id, profile["id"])]
     assert row["lease"] is not None  # a running synced profile holds the lease
 
     set_cookie(profile, "v2")
@@ -499,8 +585,8 @@ def test_closing_a_synced_profile_uploads_it_and_releases_the_lease(client, serv
     assert sync_row(profile["id"])["pending_upload"] == 1 and sync_row(untouched["id"]) is None
 
     autosync.sync_once(account())
-    assert row is not server.profiles[(account().workspace_id, profile["id"])]
-    row = server.profiles[(account().workspace_id, profile["id"])]
+    assert row is not server.profiles[(account().personal_workspace_id, profile["id"])]
+    row = server.profiles[(account().personal_workspace_id, profile["id"])]
     assert row["revision"] == 2 and row["lease"] is None
     assert sync_row(profile["id"])["revision"] == 2 and sync_row(profile["id"])["pending_upload"] == 0
     assert len([key for key in server.profiles if key[1] == untouched["id"]]) == 0
@@ -510,19 +596,19 @@ def test_a_settings_edit_is_uploaded_on_the_next_pass(client, server, autosync):
     register(client)
     profile = synced_profile(client)
     autosync.sync_once(account())
-    assert server.profiles[(account().workspace_id, profile["id"])]["revision"] == 1  # nothing changed
+    assert server.profiles[(account().personal_workspace_id, profile["id"])]["revision"] == 1  # nothing changed
 
     renamed = client.patch(f"/api/v1/profiles/{profile['id']}", json={"name": "改过名字"})
     assert renamed.status_code == 200, renamed.text
     autosync.sync_once(account())
-    assert server.profiles[(account().workspace_id, profile["id"])]["revision"] == 2
+    assert server.profiles[(account().personal_workspace_id, profile["id"])]["revision"] == 2
 
 
 def test_changes_made_while_closed_are_uploaded(client, server, autosync):
     register(client)
     profile = synced_profile(client)
     autosync.sync_once(account())
-    assert server.profiles[(account().workspace_id, profile["id"])]["revision"] == 1
+    assert server.profiles[(account().personal_workspace_id, profile["id"])]["revision"] == 1
 
     imported = client.put(f"/api/v1/profiles/{profile['id']}/cookies", json={
         "cookies": [{"name": "imported", "value": "x", "domain": ".shop.example", "path": "/", "expires": 4102444800}],
@@ -531,9 +617,9 @@ def test_changes_made_while_closed_are_uploaded(client, server, autosync):
     assert imported.status_code == 200, imported.text
     assert client.get("/api/v1/cloud/profiles").json()["data"]["items"][0]["state"] == "pending_upload"
     autosync.sync_once(account())
-    assert server.profiles[(account().workspace_id, profile["id"])]["revision"] == 2
+    assert server.profiles[(account().personal_workspace_id, profile["id"])]["revision"] == 2
     autosync.sync_once(account())
-    assert server.profiles[(account().workspace_id, profile["id"])]["revision"] == 2  # nothing more to send
+    assert server.profiles[(account().personal_workspace_id, profile["id"])]["revision"] == 2  # nothing more to send
 
 
 def test_launching_downloads_a_newer_revision_first_and_takes_the_lease(client, server, autosync):
@@ -545,13 +631,13 @@ def test_launching_downloads_a_newer_revision_first_and_takes_the_lease(client, 
     autosync.before_launch(profile["id"])
     assert cookie_values(profile) == ["from-other-device"]
     assert sync_row(profile["id"])["revision"] == 2
-    assert server.profiles[(account().workspace_id, profile["id"])]["lease"] is not None
+    assert server.profiles[(account().personal_workspace_id, profile["id"])]["lease"] is not None
 
 
 def test_launching_is_refused_while_another_device_uses_the_profile(client, server, autosync):
     register(client)
     profile = synced_profile(client)
-    server.profiles[(account().workspace_id, profile["id"])]["lease"] = "dev_other"
+    server.profiles[(account().personal_workspace_id, profile["id"])]["lease"] = "dev_other"
     with pytest.raises(launcher.LaunchError) as refused:
         launcher.launch(profile["id"])
     assert refused.value.code == "PROFILE_IN_USE" and "其他电脑" in refused.value.message
@@ -566,14 +652,14 @@ def test_changes_on_both_sides_are_a_conflict_and_nothing_is_overwritten(client,
 
     autosync.sync_once(account())
     assert cookie_values(profile) == ["local-change"]
-    assert server.profiles[(account().workspace_id, profile["id"])]["revision"] == 2
+    assert server.profiles[(account().personal_workspace_id, profile["id"])]["revision"] == 2
     assert sync_row(profile["id"])["error_code"] == "CLOUD_CONFLICT"
     listed = client.get("/api/v1/cloud/profiles").json()["data"]["items"]
     assert listed[0]["state"] == "conflict" and listed[0]["error"]["code"] == "CLOUD_CONFLICT"
     with pytest.raises(launcher.LaunchError) as refused:
         autosync.before_launch(profile["id"])
     assert refused.value.code == "CLOUD_CONFLICT"
-    assert server.profiles[(account().workspace_id, profile["id"])]["lease"] is None
+    assert server.profiles[(account().personal_workspace_id, profile["id"])]["lease"] is None
 
     # Keeping this device's copy resolves it.
     assert client.post(f"/api/v1/cloud/profiles/{profile['id']}/upload", json={"force": True}).status_code == 200
@@ -619,7 +705,7 @@ def test_new_cloud_profiles_arrive_but_profiles_deleted_here_stay_deleted(client
 def test_a_profile_deleted_from_the_cloud_stops_syncing_and_stays_here(client, server, autosync):
     register(client)
     profile = synced_profile(client)
-    del server.profiles[(account().workspace_id, profile["id"])]
+    del server.profiles[(account().personal_workspace_id, profile["id"])]
     autosync.sync_once(account())
     assert sync_row(profile["id"]) is None
     assert client.get(f"/api/v1/profiles/{profile['id']}").status_code == 200
@@ -635,7 +721,9 @@ def test_auto_sync_off_still_records_local_changes(client, server, autosync):
     before = len(server.requests)
     autosync.before_launch(profile["id"])
     autosync.run_pass()
-    assert len(server.requests) == before
+    # Only the team access check runs: it reads, and neither uploads nor claims leases.
+    assert {r.method for r in server.requests[before:]} == {"GET"}
+    assert server.profiles[(account().personal_workspace_id, profile["id"])]["lease"] is None
     autosync.after_session(profile["id"])
     assert sync_row(profile["id"])["pending_upload"] == 1
 
@@ -654,7 +742,7 @@ def test_an_unreachable_server_does_not_block_launching(client, server, autosync
     assert cloud_autosync.status()["last_error"]["code"] == "CLOUD_UNREACHABLE"
 
 
-def test_signing_back_in_keeps_sync_records_but_another_account_drops_them(client, server):
+def test_signing_back_in_keeps_sync_records_but_another_account_drops_them(client, server, autosync):
     register(client)
     profile = synced_profile(client)
     client.post("/api/v1/cloud/logout")
@@ -667,7 +755,9 @@ def test_signing_back_in_keeps_sync_records_but_another_account_drops_them(clien
     client.post("/api/v1/cloud/register", json={
         "server_url": SERVER, "invite_code": "MSK-OTHER0-OTHER0", "email": "second@example.com", "password": PASSWORD,
     })
+    autosync.sync_once(account())
     assert sync_row(profile["id"]) is None
+    assert client.get(f"/api/v1/profiles/{profile['id']}").status_code == 200, "personal profiles stay on the device"
 
 
 def test_old_sync_records_are_migrated(data_dir):
@@ -681,3 +771,175 @@ def test_old_sync_records_are_migrated(data_dir):
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(cloud_profiles)")}
         account_columns = {row["name"] for row in conn.execute("PRAGMA table_info(cloud_account)")}
     assert {"workspace_id", "pending_upload", "error_code"} <= columns and "auto_sync" in account_columns
+
+
+def test_an_account_saved_before_teams_is_signed_out_but_keeps_its_sync_records(data_dir):
+    db.init_db()
+    with db.session() as conn:
+        conn.execute("DROP TABLE cloud_account")
+        conn.execute("CREATE TABLE cloud_account (id INTEGER PRIMARY KEY, server_url TEXT, email TEXT, device_id TEXT, "
+                     "device_name TEXT, workspace_id TEXT, device_token TEXT, workspace_key TEXT, signed_in_at TEXT, "
+                     "auto_sync INTEGER)")
+        conn.execute("INSERT INTO cloud_account VALUES (1, 'https://x', 'a@example.com', 'dev', 'Mac', 'ws_1', 't', 'k', "
+                     "'2026-01-01', 1)")
+        conn.execute("INSERT INTO cloud_profiles(workspace_id, profile_id, revision, synced_at) "
+                     "VALUES ('ws_1', 'pf_kept', 2, '2026-01-01')")
+    db.init_db()
+    with db.session() as conn:
+        account_columns = {row["name"] for row in conn.execute("PRAGMA table_info(cloud_account)")}
+        assert conn.execute("SELECT COUNT(*) FROM cloud_account").fetchone()[0] == 0
+        assert conn.execute("SELECT revision FROM cloud_profiles WHERE profile_id='pf_kept'").fetchone()[0] == 2
+    assert {"account_key", "user_id", "personal_workspace_id"} <= account_columns
+
+
+# ---------------------------------------------------------------------------
+# Teams
+# ---------------------------------------------------------------------------
+
+
+def sign_up(client, server, email):
+    """Sign this installation out and register another account."""
+    client.post("/api/v1/cloud/logout")
+    code = f"MSK-{secrets.token_hex(3).upper()}-TEAM00"
+    server.invites.add(code)
+    response = client.post("/api/v1/cloud/register", json={
+        "server_url": SERVER, "invite_code": code, "email": email, "password": PASSWORD,
+    })
+    assert response.status_code == 200, response.text
+
+
+def sign_in(client, email):
+    client.post("/api/v1/cloud/logout")
+    response = client.post("/api/v1/cloud/login", json={"server_url": SERVER, "email": email, "password": PASSWORD})
+    assert response.status_code == 200, response.text
+
+
+def create_team(client, email, role):
+    team = client.post("/api/v1/cloud/teams", json={"name": "运营一组"}).json()["data"]
+    added = client.post(f"/api/v1/cloud/teams/{team['id']}/members", json={"email": email, "role": role})
+    assert added.status_code == 200, added.text
+    return team["id"]
+
+
+def test_a_use_only_member_gets_assigned_profiles_and_cannot_change_or_export_them(client, server, autosync):
+    sign_up(client, server, "member@example.com")
+    client.post("/api/v1/cloud/logout")
+    register(client)  # the team owner, ops@example.com
+    team = create_team(client, "member@example.com", "use_only")
+    assert server.workspaces[team]["members"]["member@example.com"]["key_wrapping"] == "public"
+
+    shop = synced_profile(client, "店铺主号")
+    personal = account().personal_workspace_id
+    moved = client.post(f"/api/v1/cloud/profiles/{shop['id']}/upload", json={"workspace_id": team})
+    assert moved.status_code == 200, moved.text
+    assert (personal, shop["id"]) not in server.profiles and (team, shop["id"]) in server.profiles
+    assert sync_row(shop["id"])["workspace_id"] == team
+    other = create_profile(client, "不分配的")
+    assert client.post(f"/api/v1/cloud/profiles/{other['id']}/upload", json={"workspace_id": team}).status_code == 200
+    members = client.get(f"/api/v1/cloud/teams/{team}/members").json()["data"]
+    member_id = next(m["user_id"] for m in members if m["email"] == "member@example.com")
+    assigned = client.put(f"/api/v1/cloud/teams/{team}/members/{member_id}/profiles", json={"profile_ids": [shop["id"]]})
+    assert assigned.status_code == 200, assigned.text
+
+    # The member's own computer: it has never had these profiles.
+    forget_locally(shop["id"])
+    forget_locally(other["id"])
+    sign_in(client, "member@example.com")
+    autosync.sync_once(account())
+    assert cookie_values(shop) == ["v1"]
+    assert client.get(f"/api/v1/profiles/{other['id']}").status_code == 404
+    listed = client.get("/api/v1/cloud/profiles").json()["data"]
+    assert {(w["kind"], w["role"]) for w in listed["workspaces"]} == {("personal", "owner"), ("team", "use_only")}
+    assert [(i["name"], i["workspace_id"], i["state"]) for i in listed["items"]] == [("店铺主号", team, "synced")]
+
+    pid = shop["id"]
+    for method, path, body in (
+        ("PATCH", f"/api/v1/profiles/{pid}", {"name": "改名"}),
+        ("GET", f"/api/v1/profiles/{pid}/cookies", None),
+        ("GET", f"/api/v1/profiles/{pid}/cookies/export", None),
+        ("DELETE", f"/api/v1/profiles/{pid}", None),
+        ("POST", f"/api/v1/profiles/{pid}/duplicate", {}),
+        ("POST", f"/api/v1/profiles/{pid}/sync-to", {"target_ids": ["pf_elsewhere"], "parts": ["cookies"]}),
+        ("POST", "/api/v1/export/profiles", {"ids": [pid]}),
+    ):
+        response = client.request(method, path, json=body)
+        assert response.status_code == 403, (path, response.text)
+        assert response.json()["error"]["code"] == "PROFILE_USE_ONLY"
+    batch = client.post("/api/v1/profiles/batch", json={"ids": [pid], "action": "delete"}).json()["data"]
+    assert batch["failed"] == 1 and batch["results"][0]["error"]["code"] == "PROFILE_USE_ONLY"
+    exported = client.get("/api/v1/export/profiles").json()
+    assert pid not in json.dumps(exported, ensure_ascii=False)
+
+    # Using it is allowed, and the login state flows back to the team.
+    autosync.before_launch(pid)
+    assert server.profiles[(team, pid)]["lease"] is not None
+    set_cookie(shop, "member-login")
+    autosync.after_session(pid)
+    autosync.sync_once(account())
+    assert server.profiles[(team, pid)]["revision"] == 2 and server.profiles[(team, pid)]["lease"] is None
+
+    # Unassigned: launching is refused and the next pass deletes the local copy.
+    server.access.clear()
+    with pytest.raises(launcher.LaunchError) as refused:
+        autosync.before_launch(pid)
+    assert refused.value.code == "TEAM_ACCESS_REVOKED"
+    autosync.sync_once(account())
+    assert client.get(f"/api/v1/profiles/{pid}").status_code == 404
+    assert sync_row(pid) is None
+
+
+def test_leaving_a_team_removes_its_profiles_but_the_owner_keeps_them(client, server, autosync):
+    sign_up(client, server, "admin@example.com")
+    client.post("/api/v1/cloud/logout")
+    register(client)
+    team = create_team(client, "admin@example.com", "admin")
+    shop = create_profile(client, "团队新号")
+    set_cookie(shop, "team")
+    assert client.post(f"/api/v1/cloud/profiles/{shop['id']}/upload", json={"workspace_id": team}).status_code == 200
+
+    forget_locally(shop["id"])
+    sign_in(client, "admin@example.com")
+    autosync.sync_once(account())
+    assert cookie_values(shop) == ["team"]  # admins reach every team profile without assignment
+
+    # Removed while the browser is open: the copy goes once it closes.
+    mark_running(shop["id"])
+    del server.workspaces[team]["members"]["admin@example.com"]
+    autosync.sync_once(account())
+    assert client.get(f"/api/v1/profiles/{shop['id']}").status_code == 200
+    with db.session() as conn:
+        conn.execute("UPDATE sessions SET state='stopped' WHERE profile_id=?", (shop["id"],))
+    autosync.sync_once(account())
+    assert client.get(f"/api/v1/profiles/{shop['id']}").status_code == 404
+    with db.session() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM cloud_workspaces WHERE id=?", (team,)).fetchone()[0] == 0
+
+    # The owner deletes the team: the owner's own copy stays and just stops syncing.
+    sign_in(client, "ops@example.com")
+    autosync.sync_once(account())
+    assert cookie_values(shop) == ["team"]
+    assert client.delete(f"/api/v1/cloud/teams/{team}").status_code == 200
+    autosync.sync_once(account())
+    assert client.get(f"/api/v1/profiles/{shop['id']}").status_code == 200 and sync_row(shop["id"]) is None
+
+
+def test_a_profile_moved_into_a_team_follows_on_the_owners_other_device(client, server, autosync):
+    register(client)
+    shop = synced_profile(client, "要共享的号")
+    old_record = dict(sync_row(shop["id"]))
+    team = client.post("/api/v1/cloud/teams", json={"name": "共享组"}).json()["data"]["id"]
+    assert client.post(f"/api/v1/cloud/profiles/{shop['id']}/upload", json={"workspace_id": team}).status_code == 200
+    set_cookie(shop, "moved")
+    assert client.post(f"/api/v1/cloud/profiles/{shop['id']}/upload").status_code == 200  # follows the team now
+
+    # The other device still syncs it with the personal space, at the revision it had.
+    set_cookie(shop, "v1")
+    with db.session() as conn:
+        conn.execute("DELETE FROM cloud_profiles WHERE profile_id=?", (shop["id"],))
+        conn.execute("INSERT INTO cloud_profiles(workspace_id, profile_id, revision, synced_at, state_digest) "
+                     "VALUES (?, ?, ?, ?, ?)", (old_record["workspace_id"], shop["id"], old_record["revision"],
+                                                "9999-01-01T00:00:00+00:00",
+                                                cloud_transfer.current_digest(cloud_transfer.local_profiles()[shop["id"]])))
+    autosync.sync_once(account())
+    assert sync_row(shop["id"])["workspace_id"] == team
+    assert cookie_values(shop) == ["moved"]

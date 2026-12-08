@@ -51,6 +51,7 @@ from . import (
     selftest,
     social_accounts,
     state_sync,
+    team_access,
     updater,
     vault as secret_vault,
     web_templates,
@@ -1326,6 +1327,7 @@ def get_profile(profile_id: str):
 
 @app.patch("/api/v1/profiles/{profile_id}")
 def update_profile(profile_id: str, payload: ProfileUpdate):
+    team_access.require_editable(profile_id)
     row = get_profile_row(profile_id)
     provided = payload.model_dump(exclude_unset=True)
     if "engine" in provided and provided["engine"] != row["engine"]:
@@ -1482,6 +1484,7 @@ def randomize_chromium_profile(
     profile_id: str,
     payload: ChromiumPresetRequest = Body(default_factory=ChromiumPresetRequest),
 ):
+    team_access.require_editable(profile_id)
     row = get_profile_row(profile_id)
     px_country = ""
     px_timezone = ""
@@ -1541,6 +1544,7 @@ def reset_fingerprint(
     payload: ChromiumPresetRequest = Body(default_factory=ChromiumPresetRequest),
 ):
     """重新生成 Moltskin Chromium 自洽指纹画像（Cookie 与登录态保留）。"""
+    team_access.require_editable(profile_id)
     return randomize_chromium_profile(profile_id, payload)
 
 
@@ -1551,6 +1555,7 @@ def list_trashed_profiles():
 
 @app.post("/api/v1/profiles/{profile_id}/trash")
 def trash_profile(profile_id: str):
+    team_access.require_editable(profile_id)
     return {"data": recycle.archive(profile_id)}
 
 
@@ -1568,6 +1573,7 @@ def purge_trashed_profile(profile_id: str):
 
 @app.delete("/api/v1/profiles/{profile_id}")
 def delete_profile(profile_id: str, delete_data: bool = False):
+    team_access.require_editable(profile_id)
     with db.session() as conn:
         conn.execute("BEGIN IMMEDIATE")
         directory = recycle.remove_profile_record(conn, profile_id, delete_data)
@@ -1584,6 +1590,7 @@ class DuplicateRequest(BaseModel):
 
 @app.post("/api/v1/profiles/{profile_id}/duplicate")
 def duplicate_profile(profile_id: str, payload: DuplicateRequest | None = None):
+    team_access.require_editable(profile_id)
     parts: list[str] = []
     if payload is not None and payload.parts:
         try:
@@ -1698,6 +1705,15 @@ def batch_profiles(payload: BatchRequest):
         raise HTTPException(422, detail={"code": "INVALID_ACTION", "message": "不支持的操作"})
 
     results: list[dict[str, Any]] = []
+    ids = list(payload.ids)
+    if action not in ("launch", "stop"):
+        restricted = team_access.use_only_ids(ids)
+        results.extend(
+            {"id": profile_id, "ok": False,
+             "error": {"code": "PROFILE_USE_ONLY", "message": team_access.USE_ONLY_MESSAGE}}
+            for profile_id in ids if profile_id in restricted
+        )
+        ids = [profile_id for profile_id in ids if profile_id not in restricted]
 
     if action == "launch":
         workers = max(1, int(db.get_setting("batch_concurrency", 5)))
@@ -1712,10 +1728,10 @@ def batch_profiles(payload: BatchRequest):
                 return {"id": profile_id, "ok": False, "error": {"code": "INTERNAL", "message": str(exc)}}
 
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            results = list(pool.map(run, payload.ids))
+            results = list(pool.map(run, ids))
 
     elif action == "stop":
-        for profile_id in payload.ids:
+        for profile_id in ids:
             with db.session() as conn:
                 session = conn.execute(
                     "SELECT id FROM sessions WHERE profile_id=? AND state IN ('starting','running','stopping') "
@@ -1738,7 +1754,7 @@ def batch_profiles(payload: BatchRequest):
         with db.session() as conn:
             if target_gid and not conn.execute("SELECT 1 FROM groups WHERE id=?", (target_gid,)).fetchone():
                 raise HTTPException(404, detail={"code": "GROUP_NOT_FOUND", "message": "目标分组不存在"})
-            for profile_id in payload.ids:
+            for profile_id in ids:
                 conn.execute(
                     "UPDATE profiles SET group_id=?, updated_at=? WHERE id=?",
                     (target_gid, db.now(), profile_id),
@@ -1748,13 +1764,13 @@ def batch_profiles(payload: BatchRequest):
     elif action == "module":
         target_module = _normalize_modules(payload.modules, payload.module)
         with db.session() as conn:
-            for profile_id in payload.ids:
+            for profile_id in ids:
                 _set_profile_module(conn, profile_id, target_module)
                 results.append({"id": profile_id, "ok": True})
 
     elif action == "tag":
         with db.session() as conn:
-            for profile_id in payload.ids:
+            for profile_id in ids:
                 conn.execute(
                     "UPDATE profiles SET tags=?, updated_at=? WHERE id=?",
                     (json.dumps(payload.tags or [], ensure_ascii=False), db.now(), profile_id),
@@ -1762,7 +1778,7 @@ def batch_profiles(payload: BatchRequest):
                 results.append({"id": profile_id, "ok": True})
 
     elif action == "trash":
-        for profile_id in payload.ids:
+        for profile_id in ids:
             try:
                 recycle.archive(profile_id)
             except HTTPException as exc:
@@ -1773,7 +1789,7 @@ def batch_profiles(payload: BatchRequest):
     elif action == "delete":
         with db.session() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            for profile_id in payload.ids:
+            for profile_id in ids:
                 try:
                     directory = recycle.remove_profile_record(conn, profile_id, payload.delete_data)
                 except HTTPException as exc:

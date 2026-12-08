@@ -9,7 +9,9 @@ Key hierarchy::
                                             \\--HKDF--> wrap key  (stays on the device)
     wrap key      wraps the account key     (random, one per account)
     recovery code wraps the account key too (so a forgotten password is recoverable)
-    account key   wraps each workspace key  (random, one per workspace; team members later get their own copy)
+    account key   wraps the X25519 private key (its public key lets others share team keys)
+    account key   wraps each workspace key it created (personal space, teams it created)
+    public key    receives a sealed workspace key when an admin adds the account to a team
     workspace key wraps each profile key    (random, one per synced profile)
     profile key   encrypts the profile's metadata and data blob
 
@@ -28,6 +30,7 @@ from typing import Any, BinaryIO
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
@@ -123,6 +126,62 @@ def unwrap(key: bytes, wrapped: str, purpose: str) -> bytes:
 
 ACCOUNT_KEY = "account-key"
 WORKSPACE_KEY = "workspace-key"
+PRIVATE_KEY = "private-key"
+
+
+def workspace_key_purpose(workspace_id: str) -> str:
+    """Purpose for a team key sealed to a member; binds it to the team it opens."""
+    return f"workspace-key:{workspace_id}"
+
+
+def new_keypair(account_key: bytes) -> dict[str, str]:
+    """An X25519 key pair as the server stores it: the public key, and the private key wrapped by the account key."""
+    private = X25519PrivateKey.generate()
+    return {
+        "public_key": b64(private.public_key().public_bytes_raw()),
+        "wrapped_private_key": wrap(account_key, private.private_bytes_raw(), PRIVATE_KEY),
+    }
+
+
+def unwrap_private_key(account_key: bytes, wrapped: str) -> bytes:
+    return unwrap(account_key, wrapped, PRIVATE_KEY)
+
+
+def _seal_key(shared: bytes, ephemeral: bytes, recipient: bytes) -> bytes:
+    return HKDF(algorithm=hashes.SHA256(), length=KEY_BYTES, salt=ephemeral + recipient,
+                info=b"moltskin-sync seal").derive(shared)
+
+
+def seal(public_key: str, plaintext: bytes, purpose: str) -> str:
+    """Encrypt for the holder of ``public_key`` (ephemeral X25519, HKDF-SHA256, AES-GCM)."""
+    try:
+        recipient = unb64(public_key)
+        peer = X25519PublicKey.from_public_bytes(recipient)
+    except ValueError as exc:
+        raise SyncCryptoError("对方的公钥格式不正确") from exc
+    ephemeral = X25519PrivateKey.generate()
+    ephemeral_public = ephemeral.public_key().public_bytes_raw()
+    key = _seal_key(ephemeral.exchange(peer), ephemeral_public, recipient)
+    nonce = os.urandom(NONCE_BYTES)
+    return b64(ephemeral_public + nonce + AESGCM(key).encrypt(nonce, plaintext, purpose.encode("utf-8")))
+
+
+def open_sealed(private_key: bytes, sealed: str, purpose: str) -> bytes:
+    raw = unb64(sealed)
+    if len(raw) < KEY_BYTES + NONCE_BYTES + TAG_BYTES:
+        raise SyncCryptoError("密钥数据不完整")
+    try:
+        private = X25519PrivateKey.from_private_bytes(private_key)
+        ephemeral_public = raw[:KEY_BYTES]
+        shared = private.exchange(X25519PublicKey.from_public_bytes(ephemeral_public))
+    except ValueError as exc:
+        raise SyncCryptoError("密钥数据不正确") from exc
+    key = _seal_key(shared, ephemeral_public, private.public_key().public_bytes_raw())
+    nonce = raw[KEY_BYTES:KEY_BYTES + NONCE_BYTES]
+    try:
+        return AESGCM(key).decrypt(nonce, raw[KEY_BYTES + NONCE_BYTES:], purpose.encode("utf-8"))
+    except InvalidTag as exc:
+        raise SyncCryptoError("密钥或密码不正确，或数据已损坏") from exc
 
 
 def profile_key_purpose(profile_id: str) -> str:
@@ -194,7 +253,6 @@ class NewAccount:
     """Everything a client creates when registering; ``request`` is what the server receives."""
 
     account_key: bytes
-    workspace_key: bytes
     recovery_code: str
     request: dict[str, Any]
 
@@ -208,7 +266,6 @@ def new_account(password: str) -> NewAccount:
     workspace_key = new_key()
     return NewAccount(
         account_key=account_key,
-        workspace_key=workspace_key,
         recovery_code=recovery_code,
         request={
             "kdf": kdf,
@@ -217,6 +274,7 @@ def new_account(password: str) -> NewAccount:
             "recovery_auth_key": b64(recovery.auth_key),
             "recovery_wrapped_key": wrap(recovery.wrap_key, account_key, ACCOUNT_KEY),
             "wrapped_workspace_key": wrap(account_key, workspace_key, WORKSPACE_KEY),
+            "keypair": new_keypair(account_key),
         },
     )
 
