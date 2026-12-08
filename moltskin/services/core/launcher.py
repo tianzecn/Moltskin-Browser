@@ -17,12 +17,16 @@ import time
 
 from platforms import current as host_platform
 
-from . import bookmarks_warmup, cdp, chromium, config, cookies as cookie_store, db, extensions, geoip, observation, open_tabs, social_accounts
+from . import (
+    bookmarks_warmup, cdp, chromium, config, cookies as cookie_store, db, extensions, geoip, observation, open_tabs,
+    profile_sqlite, social_accounts,
+)
 from .proxy_bridge import ProxyBridge, ProxyBridgeError
 from .proxy_settings import chromium_proxy_server
 from .secret_store import decrypt
 
 ACTIVE_STATES = ("starting", "running", "stopping")
+EXITED_STATES = ("stopped", "killed", "crashed")
 _active_bridges: dict[str, ProxyBridge] = {}
 # Profiles whose browser files are being copied. Guarded by _data_operation_lock and only
 # changed inside a BEGIN IMMEDIATE transaction, the same one launch() uses to reserve.
@@ -117,6 +121,8 @@ def _finish_session(
     observed_exit: bool = False,
 ) -> None:
     _close_bridge(session_id)
+    if state in EXITED_STATES:
+        _fold_sqlite_logs(session_id, profile_id)
     with db.session() as conn:
         changed = conn.execute(
             "UPDATE sessions SET state=?, error_code=?, error_message=?, ended_at=COALESCE(ended_at, ?) "
@@ -135,6 +141,28 @@ def _finish_session(
             hook(profile_id)
         except Exception as exc:  # noqa: BLE001 - a hook must not break session cleanup; it is logged instead
             db.log("session.end_hook_failed", profile_id, {"hook": getattr(hook, "__qualname__", ""), "error": str(exc)})
+
+
+def _fold_sqlite_logs(session_id: str, profile_id: str) -> None:
+    """Checkpoint the exited browser's SQLite logs before the profile can be launched again.
+
+    The session is still active here, so no new browser can open the profile meanwhile; once
+    another caller has finished it, the profile may already be running again and is left alone.
+    """
+    with db.session() as conn:
+        row = conn.execute(
+            SESSION_QUERY + f"WHERE s.id=? AND s.state IN ({','.join('?' for _ in ACTIVE_STATES)})",
+            (session_id, *ACTIVE_STATES),
+        ).fetchone()
+    if row is None:
+        return
+    try:
+        result = profile_sqlite.checkpoint_logs(_chromium_directory({"id": profile_id, "user_data_dir": row["user_data_dir"]}))
+    except (LaunchError, OSError) as exc:
+        db.log("session.sqlite_checkpoint_failed", profile_id, {"error": str(exc)})
+        return
+    if result["failed"]:
+        db.log("session.sqlite_checkpoint_failed", profile_id, {"databases": result["failed"]})
 
 
 def _recover_exit(session, code: str, message: str) -> None:

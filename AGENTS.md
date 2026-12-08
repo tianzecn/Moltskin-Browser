@@ -23,6 +23,7 @@ web/index.html, web/runtime.html, web/workbench.html
 moltskin/services/core/main.py       FastAPI、环境 CRUD、导入导出、API
         ├── db.py                    SQLite schema、迁移、事务（纯 Moltskin Chromium 单内核）
         ├── launcher.py              启动、停止、状态回收、会话
+        ├── profile_sqlite.py        浏览器退出后把 SQLite 预写日志（-wal）合并回数据库
         ├── chromium.py              Chromium 启动参数与能力校验
         ├── chromium_presets.py      一键生成自洽真实 Chromium 指纹画像
         ├── cdp.py                   零 Runtime.enable 隐身本地回环 CDP 客户端
@@ -46,7 +47,7 @@ moltskin/services/core/main.py       FastAPI、环境 CRUD、导入导出、API
 账号同步（服务器在私有仓库 tianzecn/moltskin-sync-server，只存密文）
 moltskin/services/core/sync_crypto.py     客户端密钥派生与端对端加密
 moltskin/services/core/cloud_account.py   登录、注册、恢复码、设备令牌与本机密钥保存
-moltskin/services/core/cloud_snapshot.py  环境快照打包/解包（配置、Cookie、Local Storage/IndexedDB、书签、浏览历史、扩展、账号凭证、分页；SQLite 连同 -wal/-journal）
+moltskin/services/core/cloud_snapshot.py  环境快照打包/解包（配置、Cookie、Local Storage/IndexedDB/OPFS、书签、浏览历史、扩展、账号凭证、分页；SQLite 连同 -wal/-journal）
 moltskin/services/core/cloud_transfer.py  上传、下载、删除、租约与本机同步记录（cloud_profiles）
 moltskin/services/core/cloud_autosync.py  自动同步：启动前取租约/拉新版，关闭后上传，后台每 5 分钟对账
 moltskin/services/core/cloud_team.py      团队：创建/删除、成员与角色、环境分配（团队密钥封装给成员公钥）

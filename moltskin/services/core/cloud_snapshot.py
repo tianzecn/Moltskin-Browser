@@ -13,7 +13,7 @@ A snapshot is a gzip tar with:
     The profile's account login and the vault entries bound to it (see ``profile_credentials``).
 ``data/<path>``
     The same browser state files a full backup keeps (Local/Session Storage, IndexedDB,
-    extension storage, preferences), plus bookmarks and browsing history. SQLite databases
+    the Origin Private File System, extension storage, preferences), plus bookmarks and browsing history. SQLite databases
     travel with their ``-wal``/``-journal`` files, which may hold the last writes.
 ``extensions/<id>/<path>``
     The unpacked extensions assigned to the profile.

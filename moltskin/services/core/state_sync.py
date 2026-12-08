@@ -3,7 +3,7 @@
 按分项把源环境覆盖到目标环境：
 
 - ``cookies``：``Default/Network/Cookies`` 及便携加密快照
-- ``storage``：LocalStorage、IndexedDB、扩展数据等目录
+- ``storage``：LocalStorage、IndexedDB、OPFS（File System）、扩展数据等目录
 - ``bookmarks``：``Default/Bookmarks``
 - ``extensions``：扩展挂载列表（数据库）
 - ``startup``：启动页与启动网址（数据库）
@@ -39,6 +39,7 @@ CHROMIUM_STORAGE_DIRS = (
     "Local Storage",
     "Session Storage",
     "IndexedDB",
+    "File System",  # Origin Private File System (navigator.storage.getDirectory)
     "WebStorage",
     "Local Extension Settings",
     "Sync Extension Settings",

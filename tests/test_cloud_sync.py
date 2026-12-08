@@ -538,6 +538,9 @@ def test_storage_databases_travel_with_their_write_ahead_logs(client, server, tm
     # The receiving device's own leftover log would otherwise be replayed onto the new database.
     write(target_dir / "Default" / "LocalStorage", "stale-on-the-target")
     write(target_dir / "Default" / "SessionStorage", "stale-session")
+    opfs = Path("Default", "File System", "000", "t", "00", "00000001")
+    (source_dir / opfs).parent.mkdir(parents=True)
+    (source_dir / opfs).write_bytes(b"origin-private-file")
 
     archive = tmp_path / "snapshot.tar.gz"
     with archive.open("wb") as out:
@@ -547,6 +550,7 @@ def test_storage_databases_travel_with_their_write_ahead_logs(client, server, tm
     cloud_snapshot.apply(snapshot, target["id"], target_dir)
 
     assert read(target_dir / "Default" / "LocalStorage") == "from-the-source"
+    assert (target_dir / opfs).read_bytes() == b"origin-private-file"
     assert read(target_dir / "Default" / "IndexedDB" / "https_shop.example_0" / "db") == "indexeddb-from-the-source"
     assert not (target_dir / "Default" / "SessionStorage").exists()
     assert not Path(f"{target_dir / 'Default' / 'SessionStorage'}-wal").exists()

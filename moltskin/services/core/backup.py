@@ -1,7 +1,7 @@
 """备份与恢复（Moltskin Chromium）。
 
 备份包是普通 zip：SQLite 快照 + 扩展目录 + （可选）每个环境的轻量登录态
-（Chromium 的 Cookie、LocalStorage、SessionStorage、IndexedDB 与扩展本地存储，
+（Chromium 的 Cookie、LocalStorage、SessionStorage、IndexedDB、OPFS 与扩展本地存储，
 严格剔除各类缓存与进程锁文件）。恢复会替换数据库；只要还有环境在运行就拒绝。
 """
 

@@ -287,7 +287,7 @@ Overwrite other profiles with selected parts of one profile.
 | Part | What is copied | Needs both profiles stopped |
 |---|---|---|
 | `cookies` | Cookie database and the portable cookie snapshot | Yes |
-| `storage` | LocalStorage, SessionStorage, IndexedDB and extension data | Yes |
+| `storage` | LocalStorage, SessionStorage, IndexedDB, the Origin Private File System and extension data | Yes |
 | `bookmarks` | `Default/Bookmarks` | Yes |
 | `extensions` | The list of mounted extensions | Target only |
 | `startup` | `startup_page` and `startup_urls` | Target only |
@@ -344,10 +344,12 @@ and the vault entries bound to the profile, and the tabs that were open. Cookies
 as records rather than Chromium's cookie file, which only decrypts on the machine that
 wrote it. Passwords and TOTP secrets are re-encrypted with the receiving device's local
 key; vault entries not bound to a profile never leave the device. Site storage
-(LocalStorage, SessionStorage, IndexedDB including its blobs, extension storage) and
-history are SQLite or LevelDB files copied from the stopped profile; a SQLite database
-travels with its `-wal`/`-journal` files, because Chromium can exit with the last writes
-still in the write-ahead log, and applying a snapshot first removes the receiving
+(LocalStorage, SessionStorage, IndexedDB including its blobs, the Origin Private File
+System, extension storage) and history are SQLite or LevelDB files copied from the
+stopped profile. Chromium can exit with the last writes still in a SQLite write-ahead
+log, so when a browser exits Moltskin checkpoints those logs into their databases before
+the profile can be launched again. A log that is still locked stays and travels with its
+database (`-wal`/`-journal`), and applying a snapshot first removes the receiving
 profile's own leftover logs so they are not replayed onto the new database.
 
 Open tabs are recorded every 15 seconds while a synced profile runs, and once more when
