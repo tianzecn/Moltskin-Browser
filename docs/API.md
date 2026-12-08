@@ -343,7 +343,12 @@ history, the assigned extensions, the account login (username, password, TOTP se
 and the vault entries bound to the profile, and the tabs that were open. Cookies travel
 as records rather than Chromium's cookie file, which only decrypts on the machine that
 wrote it. Passwords and TOTP secrets are re-encrypted with the receiving device's local
-key; vault entries not bound to a profile never leave the device.
+key; vault entries not bound to a profile never leave the device. Site storage
+(LocalStorage, SessionStorage, IndexedDB including its blobs, extension storage) and
+history are SQLite or LevelDB files copied from the stopped profile; a SQLite database
+travels with its `-wal`/`-journal` files, because Chromium can exit with the last writes
+still in the write-ahead log, and applying a snapshot first removes the receiving
+profile's own leftover logs so they are not replayed onto the new database.
 
 Open tabs are recorded every 15 seconds while a synced profile runs, and once more when
 Moltskin stops it. After a download, the next launch on that device reopens them, unless

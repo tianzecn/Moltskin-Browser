@@ -12,8 +12,9 @@ A snapshot is a gzip tar with:
 ``credentials.json``
     The profile's account login and the vault entries bound to it (see ``profile_credentials``).
 ``data/<path>``
-    The same browser state files a full backup keeps (storage, preferences), plus bookmarks
-    and browsing history.
+    The same browser state files a full backup keeps (Local/Session Storage, IndexedDB,
+    extension storage, preferences), plus bookmarks and browsing history. SQLite databases
+    travel with their ``-wal``/``-journal`` files, which may hold the last writes.
 ``extensions/<id>/<path>``
     The unpacked extensions assigned to the profile.
 
@@ -34,6 +35,7 @@ import tarfile
 from typing import Any, BinaryIO
 
 from . import backup, config, cookies, db, extensions, open_tabs, profile_credentials
+from .state_sync import SQLITE_SIDECARS
 
 FORMAT = 1
 MANIFEST = "profile.json"
@@ -48,9 +50,9 @@ MAX_JSON_BYTES = 64 * 1024 * 1024
 EXTENSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 BOOKMARKS = "Default/Bookmarks"
 HISTORY = "Default/History"
-# Files a snapshot carries beyond what a backup keeps. Chromium writes both atomically or
-# keeps them in a closed SQLite database, so a stopped profile's copy is consistent.
-EXTRA_FILES = (BOOKMARKS, HISTORY)
+# Files a snapshot carries beyond what a backup keeps. Bookmarks are written atomically and
+# History is a SQLite database, consistent once the browser has stopped together with its sidecars.
+EXTRA_FILES = (BOOKMARKS, HISTORY, *(HISTORY + suffix for suffix in SQLITE_SIDECARS))
 # Root files describe this installation (and hold the OS-protected cookie key on Windows),
 # and the cookie files only decrypt on the machine that wrote them; cookies travel as records.
 NOT_PORTABLE = frozenset((
@@ -289,9 +291,10 @@ def apply(snapshot: Snapshot, profile_id: str, profile_dir: Path) -> dict[str, A
     # Cookies go first: malformed records are rejected before any file is replaced.
     written = cookies.write_chromium_cookies(profile_dir, snapshot.cookies, mode="replace")
     for path, _rel in _portable_files(profile_dir):
-        path.unlink(missing_ok=True)
+        # A leftover write-ahead log would be replayed onto the snapshot's database of the same name.
+        for leftover in (path, *(Path(f"{path}{suffix}") for suffix in ("-wal", "-shm", "-journal"))):
+            leftover.unlink(missing_ok=True)
     (profile_dir / "Default" / "Bookmarks.bak").unlink(missing_ok=True)
-    (profile_dir / "Default" / "History-journal").unlink(missing_ok=True)
     for rel in snapshot.data_files:
         target = profile_dir.joinpath(*rel.split("/"))
         target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)

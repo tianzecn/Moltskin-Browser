@@ -529,6 +529,29 @@ def test_a_snapshot_without_logins_or_tabs_leaves_them_untouched(client, server,
     assert open_tabs.pending_restore(profile["id"]) == []
 
 
+def test_storage_databases_travel_with_their_write_ahead_logs(client, server, tmp_path, unflushed_sqlite):
+    write, read = unflushed_sqlite
+    source, target = create_profile(client, "写入方"), create_profile(client, "接收方")
+    source_dir, target_dir = Path(source["user_data_dir"]), Path(target["user_data_dir"])
+    write(source_dir / "Default" / "LocalStorage", "from-the-source")
+    write(source_dir / "Default" / "IndexedDB" / "https_shop.example_0" / "db", "indexeddb-from-the-source")
+    # The receiving device's own leftover log would otherwise be replayed onto the new database.
+    write(target_dir / "Default" / "LocalStorage", "stale-on-the-target")
+    write(target_dir / "Default" / "SessionStorage", "stale-session")
+
+    archive = tmp_path / "snapshot.tar.gz"
+    with archive.open("wb") as out:
+        cloud_snapshot.pack(source["id"], source_dir, {}, "macos", out)
+    snapshot = cloud_snapshot.unpack(archive, tmp_path / "unpacked")
+    assert {"Default/LocalStorage", "Default/LocalStorage-wal"} <= set(snapshot.data_files)
+    cloud_snapshot.apply(snapshot, target["id"], target_dir)
+
+    assert read(target_dir / "Default" / "LocalStorage") == "from-the-source"
+    assert read(target_dir / "Default" / "IndexedDB" / "https_shop.example_0" / "db") == "indexeddb-from-the-source"
+    assert not (target_dir / "Default" / "SessionStorage").exists()
+    assert not Path(f"{target_dir / 'Default' / 'SessionStorage'}-wal").exists()
+
+
 def _tar(members: dict[str, bytes], *, symlink: str = "") -> bytes:
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
@@ -560,7 +583,7 @@ VALID = {"profile.json": json.dumps({"format": 1, "os": "macos", "profile": {"na
     _tar({**VALID, "profile.json": json.dumps({"format": 1, "profile": {}, "extensions": [{"id": "ext_gone"}]}).encode()}),
     _tar({**VALID, "credentials.json": b"not json"}),
     _tar({**VALID, "credentials.json": json.dumps({"account": {}, "vault": [{"title": "no id"}]}).encode()}),
-    _tar({**VALID, "data/Default/History-journal": b"x"}),
+    _tar({**VALID, "data/Default/History-shm": b"x"}),
 ])
 def test_snapshots_with_unsafe_or_unexpected_content_are_rejected(tmp_path, archive):
     source = tmp_path / "snapshot.tgz"

@@ -430,7 +430,7 @@ async function cloudDownload(profileId, name, hasLocal, workspaceId = null) {
   if (hasLocal) {
     const ok = await askConfirm({
       title: "用云端版本覆盖本机",
-      text: `本机「${esc(name)}」的配置、Cookie、书签和扩展会被云端版本替换，本机还没上传的改动会丢失。`,
+      text: `本机「${esc(name)}」的配置、Cookie、网站存储（Local Storage、IndexedDB）、书签、浏览历史、账号密码和扩展会被云端版本替换，本机还没上传的改动会丢失。`,
       okText: "覆盖本机",
       danger: true,
     });

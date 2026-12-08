@@ -88,6 +88,17 @@ def test_sync_to_copies_selected_parts_and_skips_running_targets(client):
     assert not (Path(running["user_data_dir"]) / "Default" / "Bookmarks").exists()
 
 
+def test_storage_copy_keeps_writes_still_in_the_write_ahead_log(client, unflushed_sqlite):
+    write, read = unflushed_sqlite
+    source, target = create(client, "源"), create(client, "目标")
+    write(Path(source["user_data_dir"]) / "Default" / "LocalStorage", "from-the-source")
+    write(Path(target["user_data_dir"]) / "Default" / "LocalStorage", "stale-on-the-target")
+    result = client.post(f"/api/v1/profiles/{source['id']}/sync-to",
+                         json={"target_ids": [target["id"]], "parts": ["storage"]})
+    assert result.status_code == 200, result.text
+    assert read(Path(target["user_data_dir"]) / "Default" / "LocalStorage") == "from-the-source"
+
+
 def test_sync_to_rejects_unknown_parts_and_the_source_as_target(client):
     source = create(client, "源")
     target = create(client, "目标")

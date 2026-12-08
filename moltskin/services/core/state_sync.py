@@ -24,11 +24,16 @@ FILE_PARTS = ("cookies", "storage", "bookmarks")
 SETTING_PARTS = ("extensions", "startup")
 SYNC_PARTS = FILE_PARTS + SETTING_PARTS
 
+# Chromium keeps Local/Session Storage in SQLite. The newest writes may still sit in the
+# write-ahead log when the browser exits, so a database is its main file plus these sidecars.
+SQLITE_SIDECARS = ("-wal", "-journal")
 CHROMIUM_STORAGE_FILES = (
     "LocalStorage",
     "LocalStorage-journal",
+    "LocalStorage-wal",
     "SessionStorage",
     "SessionStorage-journal",
+    "SessionStorage-wal",
 )
 CHROMIUM_STORAGE_DIRS = (
     "Local Storage",
@@ -46,14 +51,23 @@ CHROMIUM_EXCLUDED_SUBDIRS = frozenset(
 
 
 def _copy_file(src: Path, dst: Path) -> int:
-    """拷贝单个 SQLite 文件，顺带清掉目标残留的 -wal/-shm/-journal。"""
+    """拷贝单个 SQLite 数据库：先清掉目标残留的 -wal/-shm/-journal，再连同源的 -wal/-journal 一起拷贝。
+
+    目标残留的 -wal 会在下次打开时被重放到新拷贝的主文件上；源的 -wal 里可能还有未写回主文件的数据。
+    """
     if not src.is_file() or src.is_symlink():
         return 0
     dst.parent.mkdir(parents=True, exist_ok=True)
     for suffix in ("-wal", "-shm", "-journal"):
         Path(str(dst) + suffix).unlink(missing_ok=True)
     shutil.copy2(src, dst)
-    return dst.stat().st_size
+    total = dst.stat().st_size
+    for suffix in SQLITE_SIDECARS:
+        side = Path(str(src) + suffix)
+        if side.is_file() and not side.is_symlink():
+            shutil.copy2(side, Path(str(dst) + suffix))
+            total += side.stat().st_size
+    return total
 
 
 def _copy_tree(src: Path, dst: Path, *, excluded_names: frozenset[str] = frozenset()) -> int:
