@@ -45,11 +45,15 @@ for (const lang of langs) {
   i18n._registerDict(lang, JSON.parse(fs.readFileSync(path.join(web, "i18n", `${lang}.json`), "utf8")));
   out[lang] = inputs.map((s) => i18n.t(s, lang));
 }
-process.stdout.write(JSON.stringify(out));
+// which inputs a runtime pattern (web/js/i18n-patterns.js) translates, per language
+const patterns = sandbox.window.__MOLTSKIN_I18N_PATTERNS;
+const patterned = {};
+for (const lang of langs) patterned[lang] = inputs.map((s) => patterns.some((p) => p.re.test(s.trim()) && typeof p[lang] === "function"));
+process.stdout.write(JSON.stringify({ out, patterned }));
 """
 
 
-def translate(inputs: list[str]) -> dict[str, list[str]]:
+def _run(inputs: list[str]) -> dict:
     proc = subprocess.run(
         ["node", "-e", NODE, str(WEB_DIR)],
         input=json.dumps({"inputs": inputs, "langs": LANGS}, ensure_ascii=False),
@@ -58,21 +62,26 @@ def translate(inputs: list[str]) -> dict[str, list[str]]:
     return json.loads(proc.stdout)
 
 
+def translate(inputs: list[str]) -> dict[str, list[str]]:
+    return _run(inputs)["out"]
+
+
 def leaks(inputs: list[str]) -> dict[str, list[tuple[str, str]]]:
     found: dict[str, list[tuple[str, str]]] = {}
-    for lang, outputs in translate(inputs).items():
+    run = _run(inputs)
+    for lang, outputs in run["out"].items():
         dictionary = json.loads((WEB_DIR / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))
         known = dictionary["static"]
         templates = [re.compile("^" + re.escape(zh).replace(re.escape("${X}"), ".+?") + "$") for zh, _ in dictionary["tpl"]]
-        for src, out in zip(inputs, outputs):
+        for src, out, patterned in zip(inputs, outputs, run["patterned"][lang]):
             rest = out
             for term in KEEP_TERMS:
                 rest = rest.replace(term, "")
             if lang in ("zh-TW", "ja"):
                 # Many strings read the same there (商品, 字幕, a rendered "3 段"), so an unchanged plain
-                # string is a leak only when no dictionary entry or template covers it.
+                # string is a leak only when no dictionary entry, template or runtime pattern covers it.
                 plain = " · " not in src and not re.search(r"\d", src)
-                covered = src in known or any(template.match(src) for template in templates)
+                covered = patterned or src in known or any(template.match(src) for template in templates)
                 bad = bool(SIMP_ONLY_RE.search(rest)) or (plain and out == src and not covered)
             else:
                 bad = bool(HAN_RE.search(rest))

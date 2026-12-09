@@ -522,7 +522,7 @@
             ? '<span class="ops-badge warn" title="法人主账号：打开前将二次确认防误触">主号</span>'
             : "";
           const tzShort = shortTzName(st.browser_timezone);
-          const gateTxt = st.preflight_gate !== false ? " · 打开先测IP" : "";
+          const gateTxt = st.preflight_gate !== false ? " · 打开前先测 IP" : "";
           const ckTxt = st.cookie_count > 0 ? ` · ${st.cookie_count} Cookie` : "";
           const nameHasPlat = String(st.store_name || "").toLowerCase().includes(String(st.platform || "").toLowerCase());
           const subLine = `${nameHasPlat ? "" : st.platform + " · "}${st.region || "US"} 站 · ${tzShort}${gateTxt}${ckTxt}`;

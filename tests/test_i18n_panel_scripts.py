@@ -12,6 +12,10 @@ import re
 from i18n_check import WEB_DIR, leaks, requires_node, translate
 
 SAMPLES = [
+    # ws-ecommerce.js store row subtitle
+    "Amazon · US 站 · America/New_York · 打开前先测 IP · 3 Cookie",
+    # profiles.js pagination button label
+    "第 3 页",
     # agent.js
     "已保存窗口记忆", "移除接口", "3 轮", "取消置顶", "置顶对话", "展开其余 3 段", "没有找到「抖音」相关的对话", "清除搜索", "截图 2/3 · 未记录逐窗页面读取状态",
     "接口：youtube.search · 关键词：AI agent · 窗口：Main", "页面现场截图 · 触发登录或验证码限制（点击查看大图）", "页面现场截图 · 采集完成时的页面画面（点击查看大图）",
