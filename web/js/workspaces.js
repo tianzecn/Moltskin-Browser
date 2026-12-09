@@ -160,6 +160,9 @@
 
   function fmtCompact(n) {
     const num = Number(n || 0);
+    const lang = window.MoltskinI18n?.getLang?.() || "zh-CN";
+    // "w" (万) is a Chinese shorthand; other languages get their own compact form (12K, 1,2 Mio.).
+    if (lang !== "zh-CN") return new Intl.NumberFormat(lang, { notation: "compact", maximumFractionDigits: 1 }).format(num);
     if (num >= 1e6) return (num / 1e6).toFixed(1).replace(/\.0$/, "") + "M";
     if (num >= 1e4) return (num / 1e4).toFixed(1).replace(/\.0$/, "") + "w";
     return num.toLocaleString("zh-CN");
@@ -600,7 +603,7 @@
         const mItems = item.media_items || [];
         const hasVid = mItems.some((m) => m.kind === "video");
         const mediaTag = mItems.length
-          ? `<span class="cal-item-media-tag">${hasVid ? "视频" : `${mItems.length}图`}</span>`
+          ? `<span class="cal-item-media-tag">${hasVid ? "视频" : `${mItems.length} 图`}</span>`
           : "";
         return `<button type="button" class="cal-item type-${esc(item.task_type)} ${doneCls}" data-cal-edit="${esc(item.id)}" title="${esc(`${hm} [${item.platform}] ${item.title}`)}">
           <span class="cal-item-time">${esc(hm)}</span>

@@ -629,7 +629,7 @@ $("restoreFile").addEventListener("change", async (e) => {
   if (!file) return;
   const ok = await askConfirm({
     title: "恢复备份",
-    text: "恢复会用备份里的数据库替换当前数据，当前数据库会自动留一份 <b>.bak</b>。<br>确定继续？",
+    text: "恢复会用备份里的数据库替换当前数据，当前数据库会自动留一份 .bak 副本。<br>确定继续？",
     okText: "恢复", danger: true,
   });
   if (!ok) return;
@@ -888,7 +888,7 @@ $("extGrid").addEventListener("click", async (e) => {
     const ext = state.extensions.find((x) => x.id === del.dataset.extDel);
     const ok = await askConfirm({
       title: "删除扩展",
-      text: `删除「<b>${esc(ext?.name || "")}</b>」？已分配该扩展的环境将不再加载它。`,
+      text: `删除「${esc(ext?.name || "")}」？已分配该扩展的环境将不再加载它。`,
       okText: "删除", danger: true,
     });
     if (!ok) return;
@@ -1618,7 +1618,7 @@ $("scheduleRows").addEventListener("click", async (e) => {
     const schedule = state.schedules.find((s) => s.id === del.dataset.schDel);
     const ok = await askConfirm({
       title: "删除定时任务",
-      text: `删除「<b>${esc(schedule?.name || "")}</b>」？`,
+      text: `删除「${esc(schedule?.name || "")}」？`,
       okText: "删除", danger: true,
     });
     if (!ok) return;
@@ -1674,7 +1674,8 @@ async function runBatchJob(action, ids) {
     if (current.state === "finished") {
       clearInterval(jobTimer);
       jobTimer = null;
-      toast(`批量${action === "launch" ? "打开" : "关闭"}完成：成功 ${current.ok}${current.failed ? `，失败 ${current.failed}` : ""}`, current.failed > 0);
+      const done = action === "launch" ? "批量打开完成" : "批量关闭完成";
+      toast(current.failed ? `${done}：成功 ${current.ok}，失败 ${current.failed}` : `${done}：成功 ${current.ok}`, current.failed > 0);
       await refresh();
     }
   };

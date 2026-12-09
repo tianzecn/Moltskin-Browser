@@ -144,7 +144,7 @@ $("groupRows")?.addEventListener("click", async (e) => {
     const g = state.groups.find((x) => x.id === del.dataset.groupDel);
     const ok = await askConfirm({
       title: "删除分组",
-      text: `删除分组「<b>${esc(g?.name || "")}</b>」？组内环境会变成未分组。`,
+      text: `删除分组「${esc(g?.name || "")}」？组内环境会变成未分组。`,
       okText: "删除",
       danger: true,
     });
@@ -283,7 +283,7 @@ $("proxyRows").addEventListener("click", async (e) => {
     const p = state.proxies.find((x) => x.id === del.dataset.proxyDel);
     const ok = await askConfirm({
       title: "删除代理",
-      text: `删除「<b>${esc(p?.name || "")}</b>」？${p?.used_by ? "请先解绑正在使用它的浏览器环境。" : ""}`,
+      text: `删除「${esc(p?.name || "")}」？${p?.used_by ? "请先解绑正在使用它的浏览器环境。" : ""}`,
       okText: "删除", danger: true,
     });
     if (!ok) return;

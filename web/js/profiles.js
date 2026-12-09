@@ -762,7 +762,7 @@ async function runBatch(action) {
   if (action === "trash") {
     const ok = await askConfirm({
       title: "移入回收站",
-      text: `将选中的 <b>${ids.length}</b> 个环境移入回收站？你可以恢复环境及其浏览数据。`,
+      text: `将选中的 ${ids.length} 个环境移入回收站？你可以恢复环境及其浏览数据。`,
       okText: "移入回收站",
     });
     if (!ok) return;
@@ -873,7 +873,7 @@ async function trashProfile(id) {
   const p = state.profiles.find((x) => x.id === id);
   const ok = await askConfirm({
     title: "移入回收站",
-    text: `将「<b>${esc(p?.name || "")}</b>」移入回收站？你可以恢复环境及其浏览数据。`,
+    text: `将「${esc(p?.name || "")}」移入回收站？你可以恢复环境及其浏览数据。`,
     okText: "移入回收站",
   });
   if (!ok) return;

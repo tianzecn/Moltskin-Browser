@@ -1433,6 +1433,7 @@
   font-size: 11px; line-height: 1.45; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   color: var(--text); background: transparent;
 }
+.agent-data-json-cut { margin: 0; padding: 0 12px 8px; font-size: 11px; color: var(--muted); }
 .agent-data-foot {
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
   padding: 8px 12px; border-top: 1px solid var(--border-soft); background: var(--panel-2);

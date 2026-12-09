@@ -190,7 +190,7 @@
     if (st && st.account_role === "master") {
       const ok = await askConfirm({
         title: "法人主账号防误触确认",
-        text: `店铺「<b>${esc(st.store_name)}</b>」已标记为法人主账号。<br>确认当前独享代理环境无误并继续打开窗口吗？`,
+        text: `店铺「${esc(st.store_name)}」已标记为法人主账号。<br>确认当前独享代理环境无误并继续打开窗口吗？`,
         okText: "确认安全打开",
       });
       if (!ok) return;
@@ -287,7 +287,7 @@
           <div style="display:flex;align-items:center;gap:8px;min-width:0">
             <span class="vault-brand-ico" style="width:24px;height:24px;border-radius:6px;background:${meta.color}">${brandIcon(meta.icon)}</span>
             <strong style="font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${seq ? `#${seq} ` : ""}${esc(st.store_name)}</strong>
-            <span class="muted" style="font-size:11.5px;white-space:nowrap">${esc(st.platform)} · ${esc(st.region || "US")}站</span>
+            <span class="muted" style="font-size:11.5px;white-space:nowrap">${esc(st.platform)} · ${esc(st.region || "US")} 站</span>
           </div>
           <div style="display:flex;align-items:center;gap:6px;flex:none">
             <label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--muted);cursor:pointer" title="打开店铺窗口前先显示本地代理 IP 检测页">
@@ -525,7 +525,7 @@
           const gateTxt = st.preflight_gate !== false ? " · 打开先测IP" : "";
           const ckTxt = st.cookie_count > 0 ? ` · ${st.cookie_count} Cookie` : "";
           const nameHasPlat = String(st.store_name || "").toLowerCase().includes(String(st.platform || "").toLowerCase());
-          const subLine = `${nameHasPlat ? "" : st.platform + " · "}${st.region || "US"}站 · ${tzShort}${gateTxt}${ckTxt}`;
+          const subLine = `${nameHasPlat ? "" : st.platform + " · "}${st.region || "US"} 站 · ${tzShort}${gateTxt}${ckTxt}`;
 
           // Column 2: Seller Credentials & Live 6-Digit 2FA Ticker + Autofill
           const hasCred = Boolean(st.cred_username || st.has_password || st.has_totp);

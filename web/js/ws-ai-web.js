@@ -550,7 +550,7 @@
               <strong>默认采集窗口</strong>
               <span class="sw-default-badge">${isClean ? "默认免登录" : "优先调用"}</span>
               <span class="muted sw-default-sub">${isClean ? "无需账号密码 · AI 助手与采集接口优先直接调用" : "优先在此窗口直接调用数据采集，不再询问"}</span>
-              <span class="muted" style="margin-left:auto;font-size:12px">打开 ${opens} 次 · ${esc(lastUsed)}</span>
+              <span class="muted" style="margin-left:auto;font-size:12px"><span>打开 ${opens} 次</span> · <span>${esc(lastUsed)}</span></span>
             </div>
             <div class="list-scroll">
               <table class="grid rw-table">

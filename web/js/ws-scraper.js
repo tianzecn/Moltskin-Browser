@@ -385,7 +385,7 @@
         </td>
         <td style="font-variant-numeric:tabular-nums">
           <strong>${j.progress_done} / ${j.progress_total}</strong>
-          <div class="muted" style="font-size:11px">${pct}% · 已存 ${j.record_count || 0} 条</div>
+          <div class="muted" style="font-size:11px">${pct}% · <span>已存 ${j.record_count || 0} 条</span></div>
         </td>
         <td>
           <div style="margin-bottom:2px">${scraperJobStatusBadge(j.status)}</div>

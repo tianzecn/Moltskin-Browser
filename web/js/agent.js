@@ -2306,7 +2306,8 @@ function renderStructuredCard(card) {
       ${hasShot ? `<div class="agent-data-pane" data-pane="shot"${defaultView !== "shot" ? " hidden" : ""}>${shotHtml}</div>` : ""}
       <div class="agent-data-pane" data-pane="json" hidden>
         <div class="agent-data-json-bar"><button type="button" class="btn small" data-copy-json="1">复制 JSON</button></div>
-        <pre class="agent-data-json">${esc(jsonText.length > 24000 ? jsonText.slice(0, 24000) + "\n…（已截断，请点击下方 JSON 按钮导出完整文件）" : jsonText)}</pre>
+        <pre class="agent-data-json">${esc(jsonText.slice(0, 24000))}</pre>
+        ${jsonText.length > 24000 ? `<p class="agent-data-json-cut">已截断，请点击下方 JSON 按钮导出完整文件</p>` : ""}
       </div>
       <div class="agent-data-foot">
         <span class="agent-data-foot-label">导出：</span>
