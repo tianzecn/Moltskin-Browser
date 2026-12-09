@@ -59,7 +59,7 @@ def test_extract_kernel_archive_blocks_path_traversal_and_symlink_escape(tmp_pat
         info = tarfile.TarInfo(name="../evil.txt")
         info.size = 4
         tf.addfile(info, io.BytesIO(b"evil"))
-    with pytest.raises(kernel_manager.KernelError, match="Unsafe archive member"):
+    with pytest.raises(kernel_manager.KernelError, match="不安全的路径"):
         kernel_manager.extract_kernel_archive(bad_tar, tmp_path / "out1")
 
     sym_tar = tmp_path / "symlink.tar.gz"
@@ -68,7 +68,7 @@ def test_extract_kernel_archive_blocks_path_traversal_and_symlink_escape(tmp_pat
         info.type = tarfile.SYMTYPE
         info.linkname = "/etc/passwd"
         tf.addfile(info)
-    with pytest.raises(kernel_manager.KernelError, match="Absolute symlink blocked"):
+    with pytest.raises(kernel_manager.KernelError, match="指向包外的链接"):
         kernel_manager.extract_kernel_archive(sym_tar, tmp_path / "out2")
 
 
@@ -85,7 +85,7 @@ def test_install_verifies_sha256_installs_and_uninstalls_cleanly(tmp_path: Path,
         sync=True,
     )
     assert bad_res["state"] == "failed"
-    assert "SHA-256 mismatch" in bad_res["error"]
+    assert "SHA-256 不一致" in bad_res["error"]
     assert not (data_dir / "kernels" / "156.0.8078.129").exists()
 
     # 2) Valid SHA-256 + probed Moltskin binary installs cleanly into data/kernels/156.0.8078.129/

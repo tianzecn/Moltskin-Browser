@@ -222,8 +222,9 @@ function renderKernelsList(data) {
     const task = k.task || null;
     const busy = task && ["downloading", "verifying", "extracting"].includes(task.state);
     if (busy) hasBusy = true;
-    const label = (window.__moltskinLang === "en" ? k.channel_label : k.channel_label_zh) || k.channel_label;
-    const desc = (window.__moltskinLang === "en" ? k.description : k.description_zh) || k.description || "";
+    // The Chinese source text goes through the UI dictionaries like the rest of the panel.
+    const label = k.channel_label_zh || k.channel_label;
+    const desc = k.description_zh || k.description || "";
 
     const dotClass = busy ? "busy" : (task && task.state === "failed" ? "err" : (k.installed ? "ok" : ""));
     const defaultTag = k.is_default ? `<span class="st-rec-pill">默认</span>` : "";
@@ -265,9 +266,10 @@ function renderKernelsList(data) {
     }
 
     const errLine = (task && task.state === "failed" && task.error)
-      ? `<div class="km-state err" style="margin-top:4px;font-weight:400">${esc(task.error)}</div>`
+      ? `<div class="km-error">${esc(task.error)}</div>`
       : "";
 
+    // Each detail is its own text node so the description and the counts translate separately.
     return `
       <div class="km-row">
         <div class="km-main">
@@ -278,7 +280,7 @@ function renderKernelsList(data) {
               <span class="km-channel">${esc(label)}</span>
               ${defaultTag}
             </div>
-            <div class="km-desc">${metaParts.join(" · ")}</div>
+            <div class="km-desc">${metaParts.map((part) => `<span>${part}</span>`).join(" · ")}</div>
             ${progressBar}
             ${errLine}
           </div>
@@ -320,7 +322,13 @@ async function installKernelVersion(version) {
 }
 
 async function uninstallKernelVersion(version) {
-  if (!confirm(`确认卸载扩展内核 Chromium ${version}？不会删除任何浏览器环境数据。`)) return;
+  const ok = await askConfirm({
+    title: "卸载内核",
+    text: esc(`确认卸载扩展内核 Chromium ${version}？不会删除任何浏览器环境数据。`),
+    okText: "卸载",
+    danger: true,
+  });
+  if (!ok) return;
   try {
     await api(`/kernels/${encodeURIComponent(version)}`, { method: "DELETE" });
     toast(`已卸载 Chromium ${version}`);

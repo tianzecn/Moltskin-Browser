@@ -513,6 +513,11 @@
 }
 .km-state.ok { color: #059669; }
 .km-state.err { color: var(--danger, #dc2626); }
+/* Install errors are full sentences; wrap them instead of cutting them off. */
+.km-error {
+  margin-top: 4px; font-size: 12px; line-height: 1.45; color: var(--danger, #dc2626);
+  overflow-wrap: anywhere;
+}
 .km-prog {
   margin-top: 6px; max-width: 340px;
 }

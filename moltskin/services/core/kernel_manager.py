@@ -208,21 +208,21 @@ def _safe_extract_tar(archive_path: Path, dest_dir: Path) -> None:
         for member in tf.getmembers():
             member_path = Path(member.name)
             if member_path.is_absolute() or ".." in member_path.parts:
-                raise KernelError(f"Unsafe archive member path blocked: {member.name!r}")
+                raise KernelError(f"内核安装包含有不安全的路径，已拒绝解压：{member.name}")
             target = (dest_resolved / member_path).resolve()
             if target != dest_resolved and dest_resolved not in target.parents:
-                raise KernelError(f"Archive member escapes target directory: {member.name!r}")
+                raise KernelError(f"内核安装包含有不安全的路径，已拒绝解压：{member.name}")
             if member.issym() or member.islnk():
                 link_target = Path(member.linkname)
                 if link_target.is_absolute():
-                    raise KernelError(f"Absolute symlink blocked in kernel archive: {member.name!r} -> {member.linkname!r}")
+                    raise KernelError(f"内核安装包含有指向包外的链接，已拒绝解压：{member.name}")
                 resolved_link = (target.parent / link_target).resolve()
                 if resolved_link != dest_resolved and dest_resolved not in resolved_link.parents:
-                    raise KernelError(f"Symlink escape blocked in kernel archive: {member.name!r}")
+                    raise KernelError(f"内核安装包含有指向包外的链接，已拒绝解压：{member.name}")
             if member.isfile():
                 total_bytes += int(member.size or 0)
                 if total_bytes > MAX_EXTRACTED_BYTES:
-                    raise KernelError("Kernel archive exceeds maximum allowed uncompressed size")
+                    raise KernelError("内核安装包解压后超过大小上限")
         tf.extractall(dest_resolved, filter="tar")
 
 
@@ -233,17 +233,17 @@ def _safe_extract_zip(archive_path: Path, dest_dir: Path) -> None:
         for info in zf.infolist():
             member_path = Path(info.filename)
             if member_path.is_absolute() or ".." in member_path.parts:
-                raise KernelError(f"Unsafe zip entry path blocked: {info.filename!r}")
+                raise KernelError(f"内核安装包含有不安全的路径，已拒绝解压：{info.filename}")
             target = (dest_resolved / member_path).resolve()
             if target != dest_resolved and dest_resolved not in target.parents:
-                raise KernelError(f"Zip entry escapes target directory: {info.filename!r}")
+                raise KernelError(f"内核安装包含有不安全的路径，已拒绝解压：{info.filename}")
             # Block zip symlinks (Unix mode 0120000)
             unix_mode = (info.external_attr >> 16) & 0o170000
             if unix_mode == 0o120000:
-                raise KernelError(f"Symlink blocked in zip kernel archive: {info.filename!r}")
+                raise KernelError(f"内核安装包含有指向包外的链接，已拒绝解压：{info.filename}")
             total_bytes += int(info.file_size or 0)
             if total_bytes > MAX_EXTRACTED_BYTES:
-                raise KernelError("Kernel archive exceeds maximum allowed uncompressed size")
+                raise KernelError("内核安装包解压后超过大小上限")
         zf.extractall(dest_resolved)
 
 
@@ -254,7 +254,7 @@ def extract_kernel_archive(archive_path: Path, dest_dir: Path) -> None:
     elif name.endswith((".tar.gz", ".tgz", ".tar.xz", ".tar")):
         _safe_extract_tar(archive_path, dest_dir)
     else:
-        raise KernelError(f"Unsupported kernel archive format: {archive_path.name}")
+        raise KernelError(f"不支持的内核安装包格式：{archive_path.name}")
 
 
 def _set_task(version: str, **updates: Any) -> dict[str, Any]:
@@ -288,7 +288,7 @@ def _find_extracted_binary(stage_dir: Path) -> Path | None:
 def _run_install_worker(version: str, url: str, expected_sha256: str) -> None:
     parsed = urlparse(url)
     if parsed.scheme not in ("https", "http", "file"):
-        _set_task(version, state="failed", error=f"Unsupported download scheme: {parsed.scheme}")
+        _set_task(version, state="failed", error=f"不支持的下载地址协议：{parsed.scheme}")
         return
 
     filename = Path(parsed.path).name or f"moltskin-kernel-{version}.tar.gz"
@@ -325,7 +325,7 @@ def _run_install_worker(version: str, url: str, expected_sha256: str) -> None:
             actual_sha = h.hexdigest().lower()
             if actual_sha != expected_sha256.lower():
                 raise KernelError(
-                    f"SHA-256 mismatch for {version}: expected {expected_sha256[:12]}..., got {actual_sha[:12]}..."
+                    f"Chromium {version} 安装包校验失败：SHA-256 不一致（应为 {expected_sha256[:12]}…，实际为 {actual_sha[:12]}…）"
                 )
 
             _set_task(version, state="extracting", progress_pct=99.5)
@@ -333,13 +333,13 @@ def _run_install_worker(version: str, url: str, expected_sha256: str) -> None:
 
             binary = _find_extracted_binary(stage_dir)
             if binary is None:
-                raise KernelError("Extracted archive did not contain a Moltskin Chromium executable")
+                raise KernelError("安装包中没有找到 Moltskin Chromium 程序")
 
             _, probed_ver, caps = chromium_native.probe_capabilities(binary)
             if probed_ver != version:
-                raise KernelError(f"Kernel binary version mismatch: expected {version}, probed {probed_ver}")
+                raise KernelError(f"内核版本不符：应为 {version}，实际为 {probed_ver}")
             if chromium_native.CAPABILITY not in caps:
-                raise KernelError("Extracted Chromium binary is missing Moltskin patches")
+                raise KernelError("该 Chromium 程序缺少 Moltskin 补丁")
 
             target_dir = kernels_dir() / version
             target_dir.parent.mkdir(parents=True, exist_ok=True)
@@ -349,8 +349,10 @@ def _run_install_worker(version: str, url: str, expected_sha256: str) -> None:
 
             db.log("kernel.install", version, {"sha256": actual_sha, "capabilities": len(caps)})
             _set_task(version, state="installed", progress_pct=100.0, error="")
-    except (KernelError, URLError, OSError, ValueError, tarfile.TarError, zipfile.BadZipFile) as exc:
+    except KernelError as exc:
         _set_task(version, state="failed", error=str(exc))
+    except (URLError, OSError, ValueError, tarfile.TarError, zipfile.BadZipFile) as exc:
+        _set_task(version, state="failed", error=f"下载或安装内核失败：{exc}")
 
 
 def start_install(
@@ -362,7 +364,7 @@ def start_install(
 ) -> dict[str, Any]:
     ver = version.strip()
     if not VERSION_RE.fullmatch(ver):
-        raise KernelError(f"Invalid Chromium version format: {version!r}")
+        raise KernelError(f"Chromium 版本号格式不正确：{version}")
 
     with _LOCK:
         existing = _INSTALL_TASKS.get(ver)
@@ -375,15 +377,15 @@ def start_install(
         pkey = platform_key()
         match = next((it for it in load_catalog() if it.get("version") == ver), None)
         if match is None:
-            raise KernelError(f"Chromium {ver} is not in the kernel catalog")
+            raise KernelError(f"内核目录中没有 Chromium {ver}")
         dl_meta = (match.get("downloads") or {}).get(pkey) or {}
         url = url or str(dl_meta.get("url") or "").strip()
         expected_sha = expected_sha or str(dl_meta.get("sha256") or "").strip().lower()
 
     if not url:
-        raise KernelError(f"No prebuilt kernel download URL is published yet for {ver} on {platform_key()}")
+        raise KernelError(f"Chromium {ver} 还没有发布 {platform_key()} 平台的预编译安装包")
     if not SHA256_RE.fullmatch(expected_sha):
-        raise KernelError("A valid 64-char SHA-256 digest is required to install a kernel package")
+        raise KernelError("安装内核需要有效的 SHA-256 校验值（64 位十六进制）")
 
     task = _set_task(ver, state="downloading", progress_pct=0.0, downloaded_bytes=0, total_bytes=0, error="")
     if sync:
@@ -399,19 +401,19 @@ def start_install(
 def uninstall_kernel(version: str) -> dict[str, Any]:
     ver = version.strip()
     if not VERSION_RE.fullmatch(ver):
-        raise KernelError(f"Invalid Chromium version format: {version!r}")
+        raise KernelError(f"Chromium 版本号格式不正确：{version}")
 
     _builds, default_ver, _ = chromium_native.build_catalog()
     if ver == default_ver:
-        raise KernelError(f"Cannot uninstall the built-in default Chromium kernel ({ver})")
+        raise KernelError(f"不能卸载内置的默认内核 Chromium {ver}")
 
     usage = _profile_usage_by_version().get(ver, {})
     if usage.get("running", 0) > 0:
-        raise KernelError(f"Chromium {ver} is currently used by {usage['running']} running window(s); stop them first")
+        raise KernelError(f"Chromium {ver} 正被 {usage['running']} 个运行中的窗口使用，请先关闭这些窗口")
 
     target_dir = (kernels_dir() / ver).resolve()
     if not target_dir.is_relative_to(kernels_dir()) or not target_dir.is_dir():
-        raise KernelError(f"Managed kernel {ver} is not installed under data/kernels/")
+        raise KernelError(f"Chromium {ver} 不是通过内核管理安装的，无法卸载")
 
     shutil.rmtree(target_dir)
     with _LOCK:
