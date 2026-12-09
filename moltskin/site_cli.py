@@ -250,6 +250,19 @@ OPTIONAL_QUERY_ACTIONS: frozenset[tuple[str, str]] = frozenset({
 })
 
 
+class SiteQueryError(ValueError):
+    """Invalid platform, action or query.
+
+    The message stays English for the CLI; ``code`` and ``params`` let the web panel show
+    its own localized wording.
+    """
+
+    def __init__(self, code: str, message: str, **params: str):
+        super().__init__(message)
+        self.code = code
+        self.params = params
+
+
 def resolve_platform(platform: str) -> str:
     p = (platform or "").strip().lower()
     return PLATFORM_ALIASES.get(p, p)
@@ -309,7 +322,7 @@ def _try_direct_fast_path(
         if p == "youtube" and a == "thumbnails":
             m = re.search(r"(?:v=|youtu\.be/|shorts/|embed/)([\w-]{11})", q) or re.fullmatch(r"([\w-]{11})", q)
             if not m:
-                raise ValueError("youtube thumbnails expects a video ID or URL.")
+                raise SiteQueryError("INVALID_QUERY", "youtube thumbnails expects a video ID or URL.", platform="youtube", action=a, expected="video_id")
             vid = m.group(1)
             sizes = [("maxresdefault", "1280x720"), ("sddefault", "640x480"), ("hqdefault", "480x360"),
                      ("mqdefault", "320x180"), ("default", "120x90")]
@@ -321,12 +334,12 @@ def _try_direct_fast_path(
             if a == "channel_rss":
                 m = re.search(r"(UC[\w-]{22})", q)
                 if not m:
-                    raise ValueError("youtube channel_rss expects a channel ID (UC…) or a /channel/UC… URL.")
+                    raise SiteQueryError("INVALID_QUERY", "youtube channel_rss expects a channel ID (UC…) or a /channel/UC… URL.", platform="youtube", action=a, expected="channel_id")
                 feed = f"https://www.youtube.com/feeds/videos.xml?channel_id={m.group(1)}"
             else:
                 m = re.search(r"(?:list=)?((?:PL|UU|OL|FL)[\w-]{10,})", q)
                 if not m:
-                    raise ValueError("youtube playlist_rss expects a playlist ID (PL…) or URL with list=.")
+                    raise SiteQueryError("INVALID_QUERY", "youtube playlist_rss expects a playlist ID (PL…) or URL with list=.", platform="youtube", action=a, expected="playlist_id")
                 feed = f"https://www.youtube.com/feeds/videos.xml?playlist_id={m.group(1)}"
             import xml.etree.ElementTree as ET
 
@@ -360,14 +373,14 @@ def _try_direct_fast_path(
             raw = re.sub(r"^https?://(www\.)?instagram\.com/(p|reel|tv)/", "", q).strip("/").split("/")[0].split("?")[0]
             if a == "shortcode_to_id":
                 if not raw or any(ch not in alphabet for ch in raw):
-                    raise ValueError("shortcode_to_id expects an Instagram shortcode or post URL.")
+                    raise SiteQueryError("INVALID_QUERY", "shortcode_to_id expects an Instagram shortcode or post URL.", platform="instagram", action=a, expected="shortcode")
                 num = 0
                 for ch in raw:
                     num = num * 64 + alphabet.index(ch)
                 out = {"shortcode": raw, "media_id": str(num)}
             else:
                 if not raw.isdigit():
-                    raise ValueError("id_to_shortcode expects a numeric Instagram media ID.")
+                    raise SiteQueryError("INVALID_QUERY", "id_to_shortcode expects a numeric Instagram media ID.", platform="instagram", action=a, expected="media_id")
                 num, code = int(raw.split("_")[0]), ""
                 while num:
                     num, rem = divmod(num, 64)
@@ -415,7 +428,7 @@ def _try_direct_fast_path(
         if p == "hn" and a == "item":
             id_m = re.search(r"(\d+)", q)
             if not id_m:
-                raise ValueError("hn item expects a Hacker News story ID or item URL.")
+                raise SiteQueryError("INVALID_QUERY", "hn item expects a Hacker News story ID or item URL.", platform="hn", action=a, expected="story_id")
             item_id = id_m.group(1)
             data = _http_get_json(f"https://hn.algolia.com/api/v1/items/{item_id}")
             children = [c for c in (data.get("children") or []) if c.get("text")][:lim]
@@ -671,7 +684,7 @@ def _try_direct_fast_path(
             slug = re.sub(r"^https?://github\.com/", "", q).strip("/")
             parts = [s for s in slug.split("/") if s]
             if len(parts) < 2:
-                raise ValueError("github repo expects '<owner>/<name>' or a GitHub repo URL.")
+                raise SiteQueryError("INVALID_QUERY", "github repo expects '<owner>/<name>' or a GitHub repo URL.", platform="github", action=a, expected="repo")
             owner_repo = f"{parts[0]}/{parts[1]}"
             r = _http_get_json(f"https://api.github.com/repos/{owner_repo}")
             latest_tag = ""
@@ -705,7 +718,7 @@ def _try_direct_fast_path(
             slug = re.sub(r"^https?://github\.com/", "", q).strip("/")
             parts = [s for s in slug.split("/") if s]
             if len(parts) < 2:
-                raise ValueError("github issues expects '<owner>/<name>' or a GitHub repo URL.")
+                raise SiteQueryError("INVALID_QUERY", "github issues expects '<owner>/<name>' or a GitHub repo URL.", platform="github", action=a, expected="repo")
             owner_repo = f"{parts[0]}/{parts[1]}"
             data = _http_get_json(f"https://api.github.com/repos/{owner_repo}/issues?state=open&per_page={lim}")
             items = [
@@ -733,7 +746,7 @@ def _try_direct_fast_path(
             slug = re.sub(r"^https?://github\.com/", "", q).strip("/")
             parts = [s for s in slug.split("/") if s]
             if len(parts) < 2:
-                raise ValueError("github releases expects '<owner>/<name>' or a GitHub repo URL.")
+                raise SiteQueryError("INVALID_QUERY", "github releases expects '<owner>/<name>' or a GitHub repo URL.", platform="github", action=a, expected="repo")
             owner_repo = f"{parts[0]}/{parts[1]}"
             data = _http_get_json(f"https://api.github.com/repos/{owner_repo}/releases?per_page={lim}")
             items = [
@@ -760,7 +773,7 @@ def _try_direct_fast_path(
             slug = re.sub(r"^https?://github\.com/", "", q).strip("/")
             parts = [s for s in slug.split("/") if s]
             if len(parts) < 2:
-                raise ValueError("github contributors expects '<owner>/<name>' or a GitHub repo URL.")
+                raise SiteQueryError("INVALID_QUERY", "github contributors expects '<owner>/<name>' or a GitHub repo URL.", platform="github", action=a, expected="repo")
             owner_repo = f"{parts[0]}/{parts[1]}"
             data = _http_get_json(f"https://api.github.com/repos/{owner_repo}/contributors?per_page={lim}")
             items = [
@@ -785,7 +798,7 @@ def _try_direct_fast_path(
         if p == "github" and a == "user":
             login = re.sub(r"^https?://github\.com/", "", q).strip("/").split("/")[0].lstrip("@")
             if not login:
-                raise ValueError("github user expects a username or GitHub profile URL.")
+                raise SiteQueryError("INVALID_QUERY", "github user expects a username or GitHub profile URL.", platform="github", action=a, expected="github_user")
             u = _http_get_json(f"https://api.github.com/users/{quote(login)}")
             repos = _http_get_json(f"https://api.github.com/users/{quote(login)}/repos?sort=updated&per_page={lim}")
             items = [
@@ -3021,13 +3034,13 @@ def run_site_action(
     p = resolve_platform(platform)
     a = (action or "").strip().lower()
     if p not in SITE_SPECS:
-        raise ValueError(f"Unknown platform '{platform}'. Available: {', '.join(SITE_SPECS)}")
+        raise SiteQueryError("UNKNOWN_PLATFORM", f"Unknown platform '{platform}'. Available: {', '.join(SITE_SPECS)}", platform=p)
     spec = SITE_SPECS[p]
     if a not in spec["actions"]:
-        raise ValueError(f"Unsupported action '{action}' for {p}. Available: {', '.join(spec['actions'])}")
+        raise SiteQueryError("UNSUPPORTED_ACTION", f"Unsupported action '{action}' for {p}. Available: {', '.join(spec['actions'])}", platform=p, action=a)
     requires_query = a not in NO_QUERY_ACTIONS and (p, a) not in OPTIONAL_QUERY_ACTIONS
     if requires_query and not (query or "").strip():
-        raise ValueError(f"'{a}' on {p} requires a target query / URL / handle.")
+        raise SiteQueryError("QUERY_REQUIRED", f"'{a}' on {p} requires a target query / URL / handle.", platform=p, action=a)
 
     chosen_profile, matched_profile = _resolve_profile_choice(session, p, spec, profile)
 

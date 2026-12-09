@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse, Response
 
-from ..core import cdp, config, scraper_ops
+from ..core import cdp, config, launcher, scraper_ops
 
 router = APIRouter(tags=["scraper-ops"])
 
@@ -171,8 +171,10 @@ def api_site_cli_run(payload: dict[str, Any]):
     except ValueError as exc:
         return JSONResponse(status_code=422, content={"error": {"code": "INVALID_INPUT", "message": str(exc)}})
     except KeyError as exc:
-        return JSONResponse(status_code=404, content={"error": {"code": "NOT_FOUND", "message": str(exc)}})
-    except cdp.CDPError as exc:
+        # str(KeyError) wraps the message in quotes; show the message itself.
+        message = str(exc.args[0]) if exc.args else str(exc)
+        return JSONResponse(status_code=404, content={"error": {"code": "NOT_FOUND", "message": message}})
+    except (cdp.CDPError, launcher.LaunchError) as exc:
         return JSONResponse(status_code=exc.status, content={"error": {"code": exc.code, "message": exc.message}})
 
 

@@ -1636,6 +1636,34 @@ def _action_requires_query(platform: str, action: str) -> bool:
     return action not in site_cli.NO_QUERY_ACTIONS and (platform, action) not in site_cli.OPTIONAL_QUERY_ACTIONS
 
 
+# Panel wording for site_cli input errors; the web i18n dictionaries translate these.
+_SITE_QUERY_EXPECTED = {
+    "video_id": "视频 ID 或视频链接",
+    "channel_id": "频道 ID（UC 开头）或 /channel/UC… 链接",
+    "playlist_id": "播放列表 ID（PL 开头）或带 list= 的链接",
+    "shortcode": "Instagram 短代码或帖子链接",
+    "media_id": "纯数字的 Instagram 媒体 ID",
+    "story_id": "Hacker News 帖子 ID 或帖子链接",
+    "repo": "「所有者/仓库名」或 GitHub 仓库链接",
+    "github_user": "GitHub 用户名或个人主页链接",
+}
+
+
+def _site_query_error_message(exc: Any) -> str:
+    platform = str(exc.params.get("platform") or "")
+    action = str(exc.params.get("action") or "")
+    if exc.code == "UNKNOWN_PLATFORM":
+        return f"未知平台：{platform}"
+    if exc.code == "UNSUPPORTED_ACTION":
+        return f"{platform} 不支持接口：{action}"
+    meta = SITE_CLI_ENDPOINT_META.get((platform, action))
+    title = meta[1] if meta else SITE_CLI_ACTION_LABELS.get(action, action)
+    if exc.code == "INVALID_QUERY":
+        expected = _SITE_QUERY_EXPECTED[str(exc.params.get("expected") or "")]
+        return f"「{title}」的参数格式不正确，请填写{expected}"
+    return f"请先填写「{title}」的查询参数"
+
+
 def build_equivalent_cli_command(
     platform: str,
     action: str,
@@ -2033,6 +2061,8 @@ def execute_site_cli_action(payload: dict[str, Any]) -> dict[str, Any]:
             limit=limit,
             wait_seconds=wait_seconds,
         )
+    except site_cli.SiteQueryError as exc:
+        raise ValueError(_site_query_error_message(exc)) from exc
     finally:
         sess.close()
 
