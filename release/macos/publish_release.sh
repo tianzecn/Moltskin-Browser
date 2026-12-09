@@ -35,6 +35,8 @@ done
 
 VERSION="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' "$ROOT/moltskin/__init__.py")"
 TAG="v${VERSION}"
+# Publish to the repository this checkout pushes to (owner/name from the origin remote).
+REPO="${MOLTSKIN_RELEASE_REPO:-$(git remote get-url origin | sed -E 's#(git@github.com:|https://github.com/)##; s#\.git$##')}"
 ARCH="$(uname -m)"
 ARCH_LABEL="$([[ "$ARCH" == "x86_64" ]] && echo Intel || echo "Apple Silicon")"
 DMG_PATH="$ROOT/dist/Moltskin-${VERSION}-macOS-${ARCH}.dmg"
@@ -102,22 +104,22 @@ cat > "$NOTES_FILE" <<EOF
 $(cat "$EVIDENCE_DIR/acceptance-report.md")
 EOF
 
-if gh release view "$TAG" >/dev/null 2>&1; then
-  gh release upload "$TAG" \
+if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+  gh release upload "$TAG" -R "$REPO" \
     "$DMG_PATH" "$SHA_PATH" "$EVIDENCE_TAR" \
     "$EVIDENCE_DIR/build-manifest.json" "$EVIDENCE_DIR/acceptance-report.md" \
     --clobber
   # arm64 and x86_64 publish to the same tag from their own Macs. Append this
   # architecture's notes once and never replace the other architecture's section.
-  EXISTING_NOTES="$(gh release view "$TAG" --json body -q .body)"
+  EXISTING_NOTES="$(gh release view "$TAG" -R "$REPO" --json body -q .body)"
   if ! grep -qF "$(basename "$DMG_PATH")" <<<"$EXISTING_NOTES"; then
     { printf '%s\n\n' "$EXISTING_NOTES"; cat "$NOTES_FILE"; } > "$NOTES_FILE.merged"
-    gh release edit "$TAG" --notes-file "$NOTES_FILE.merged"
+    gh release edit "$TAG" -R "$REPO" --notes-file "$NOTES_FILE.merged"
     rm -f "$NOTES_FILE.merged"
   fi
 else
   # shellcheck disable=SC2086
-  gh release create "$TAG" \
+  gh release create "$TAG" -R "$REPO" \
     "$DMG_PATH" "$SHA_PATH" "$EVIDENCE_TAR" \
     "$EVIDENCE_DIR/build-manifest.json" "$EVIDENCE_DIR/acceptance-report.md" \
     $PRERELEASE_FLAG \
@@ -127,6 +129,6 @@ else
 fi
 
 echo "==> Verifying public download URL returns HTTP 200..."
-curl -sIL "https://github.com/yushui2022/Moltskin-Browser/releases/download/${TAG}/$(basename "$DMG_PATH")" \
+curl -sIL "https://github.com/${REPO}/releases/download/${TAG}/$(basename "$DMG_PATH")" \
   | grep -iE "^HTTP/|^content-length:"
 echo "==> Release ${TAG} published & verified!"
