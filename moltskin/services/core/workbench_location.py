@@ -23,22 +23,26 @@ def _mapping(value):
     return value if isinstance(value, dict) else {}
 
 
-def _name(value):
+# Languages MaxMind databases carry place names in, keyed by interface language.
+MMDB_NAME_LANGS = {"zh-CN": "zh-CN", "en": "en", "de": "de", "es": "es", "fr": "fr", "ja": "ja", "pt": "pt-BR", "ru": "ru"}
+
+
+def _name(value, lang: str):
     if isinstance(value, str):
         return value
     names = _mapping(_mapping(value).get("names"))
-    return names.get("zh-CN") or names.get("en")
+    return names.get(MMDB_NAME_LANGS.get(lang, "en")) or names.get("en")
 
 
-def _location(record) -> dict[str, str]:
+def _location(record, lang: str) -> dict[str, str]:
     record = _mapping(record)
     location = _mapping(record.get("location")) or record
     divisions = record.get("subdivisions")
     region = divisions[0] if isinstance(divisions, list) and divisions else record.get("state1_name")
     fields = {
         "country": _mapping(record.get("country")).get("iso_code") or record.get("country_code"),
-        "region": _name(region),
-        "city": _name(record.get("city")) or record.get("city_name"),
+        "region": _name(region, lang),
+        "city": _name(record.get("city"), lang) or record.get("city_name"),
         "postal": _mapping(record.get("postal")).get("code") or record.get("postcode"),
         "timezone": location.get("time_zone") or location.get("timezone"),
     }
@@ -59,7 +63,8 @@ def mmdb_directories() -> list[Path]:
     return dirs
 
 
-def lookup(address: str) -> dict[str, str]:
+def lookup(address: str, lang: str) -> dict[str, str]:
+    """Location of a public address, with place names in the given interface language when the database has them."""
     try:
         import maxminddb
     except ImportError:
@@ -73,7 +78,7 @@ def lookup(address: str) -> dict[str, str]:
                 try:
                     if path.is_file():
                         with maxminddb.open_database(str(path)) as reader:
-                            result = _location(reader.get(address))
+                            result = _location(reader.get(address), lang)
                         if result:
                             return result
                 except (OSError, ValueError, maxminddb.InvalidDatabaseError):
@@ -82,7 +87,7 @@ def lookup(address: str) -> dict[str, str]:
             try:
                 if path.is_file():
                     with maxminddb.open_database(str(path)) as reader:
-                        result = _location(reader.get(address))
+                        result = _location(reader.get(address), lang)
                     if result:
                         return result
             except (OSError, ValueError, maxminddb.InvalidDatabaseError):

@@ -173,7 +173,15 @@ DEFAULTS = {
     "auto_swap_on_cap": True,
     "timeslice_concurrency": 3,
     "default_special_workspace": "social",
+    # Panel language, saved by the panel so pages opened inside profile windows can use it too.
+    "ui_lang": "zh-CN",
 }
+
+# Interface languages of web/i18n.js; zh-CN is the source text, the rest have web/i18n/<lang>.json.
+UI_LANGS = (
+    "zh-CN", "zh-TW", "en", "ja", "ko", "ru", "uk", "pt", "vi", "th", "hi",
+    "de", "es", "fr", "it", "pl", "tr", "id", "fa", "ar",
+)
 
 
 def local_dashboard_url() -> str:

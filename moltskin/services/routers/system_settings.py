@@ -578,6 +578,8 @@ def get_settings():
 @router.put("/api/v1/settings")
 def put_settings(payload: dict[str, Any]):
     allowed = set(config.DEFAULTS)
+    if "ui_lang" in payload and payload["ui_lang"] not in config.UI_LANGS:
+        raise HTTPException(422, detail={"code": "INVALID_UI_LANG", "message": "不支持的界面语言"})
     for key, value in payload.items():
         if key in allowed:
             db.set_setting(key, value)

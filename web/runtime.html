@@ -32,6 +32,8 @@
       dl > .wide { grid-template-columns: 1fr; }
     }
   </style>
+  <script src="/js/i18n-patterns.js" defer></script>
+  <script src="/i18n.js" defer></script>
 </head>
 <body>
   <main>
@@ -76,6 +78,8 @@
     </section>
   </main>
   <script>
+    // The server marks the page with the panel's interface language; names and dates follow it.
+    const PAGE_LANG = document.documentElement.lang || "zh-CN";
     const unavailable = "浏览器未提供";
     function show(id, value) {
       document.getElementById(id).textContent = value ?? unavailable;
@@ -124,7 +128,7 @@
       }
     });
     show("platform", navigator.userAgentData?.platform || navigator.platform);
-    show("language", navigator.languages.join("、") || navigator.language);
+    show("language", navigator.languages.join(PAGE_LANG.startsWith("zh") ? "、" : ", ") || navigator.language);
     show("intlLocale", Intl.DateTimeFormat().resolvedOptions().locale);
     function showSpeechVoices() {
       const voices = speechSynthesis.getVoices();

@@ -771,20 +771,39 @@ def install_system_update():
         raise HTTPException(502, detail={"code": "UPDATE_INSTALL_FAILED", "message": str(exc)}) from exc
 
 
+def in_panel_language(page: str) -> str:
+    """Mark a page opened inside a profile window with the panel's interface language.
+
+    Profile windows keep their own localStorage, so web/i18n.js reads the language from
+    <html data-ui-lang> there instead of the panel's saved choice.
+    """
+    lang = db.get_setting("ui_lang", "zh-CN")
+    if lang not in config.UI_LANGS:
+        lang = "zh-CN"
+    direction = "rtl" if lang in ("fa", "ar") else "ltr"
+    return page.replace('<html lang="zh-CN">', f'<html lang="{lang}" dir="{direction}" data-ui-lang="{lang}">', 1)
+
+
 @app.get("/runtime.html", response_class=HTMLResponse)
 def runtime_page(request: Request):
-    template = (config.WEB_DIR / "runtime.html").read_text(encoding="utf-8")
+    template = in_panel_language((config.WEB_DIR / "runtime.html").read_text(encoding="utf-8"))
     http_ua = request.headers.get("user-agent") or "请求未提供"
     return HTMLResponse(template.replace("__HTTP_USER_AGENT__", escape(http_ua)), headers={
         "Cache-Control": "no-store",
         "Vary": "User-Agent",
-        "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
-                                   "img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        "Content-Security-Policy": "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; "
+                                   "img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
+                                   "form-action 'none'",
         "Referrer-Policy": "no-referrer",
     })
 
 
 WORKBENCH_UNAVAILABLE = "此工作台链接无效或会话已结束，请从当前环境重新打开。"
+WORKBENCH_UNAVAILABLE_PAGE = (
+    '<!doctype html>\n<html lang="zh-CN">\n<head><meta charset="utf-8"><title>Moltskin</title>\n'
+    '<script src="/js/i18n-patterns.js" defer></script><script src="/i18n.js" defer></script></head>\n'
+    f'<body><p>{WORKBENCH_UNAVAILABLE}</p></body>\n</html>\n'
+)
 
 
 def _active_workbench_session(session_id: str, signature: str) -> sqlite3.Row | None:
@@ -810,13 +829,13 @@ def session_workbench(session_id: str, signature: str):
     headers = {
         "Cache-Control": "no-store",
         "Referrer-Policy": "no-referrer",
-        "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+        "Content-Security-Policy": "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; "
                                    "img-src 'self'; font-src 'self'; connect-src 'self' https://ipinfo.io https://api64.ipify.org; "
                                    "frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
     }
     row = _active_workbench_session(session_id, signature)
     if row is None:
-        return HTMLResponse(WORKBENCH_UNAVAILABLE, status_code=404, headers=headers)
+        return HTMLResponse(in_panel_language(WORKBENCH_UNAVAILABLE_PAGE), status_code=404, headers=headers)
     ctx_dict = dict(row)
     with db.session() as conn:
         store_gate = ecommerce_ops.build_workbench_store_gate_context(conn, str(row["id"]))
@@ -826,7 +845,7 @@ def session_workbench(session_id: str, signature: str):
     if def_totp or any(t for (_, _, t) in plat_map.values()):
         ctx_dict["has_totp"] = 1
     context = json.dumps(ctx_dict, ensure_ascii=True).replace("&", "\\u0026").replace("<", "\\u003c").replace(">", "\\u003e")
-    template = (config.WEB_DIR / "workbench.html").read_text(encoding="utf-8")
+    template = in_panel_language((config.WEB_DIR / "workbench.html").read_text(encoding="utf-8"))
     return HTMLResponse(template.replace("__WORKBENCH_CONTEXT__", context), headers=headers)
 
 
@@ -840,7 +859,7 @@ def session_workbench_location(session_id: str, signature: str, payload: Workben
     headers = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
     if _active_workbench_session(session_id, signature) is None:
         return JSONResponse({"error": {"message": WORKBENCH_UNAVAILABLE}}, status_code=404, headers=headers)
-    return JSONResponse({"data": workbench_location.lookup(payload.ip)}, headers=headers)
+    return JSONResponse({"data": workbench_location.lookup(payload.ip, db.get_setting("ui_lang", "zh-CN"))}, headers=headers)
 
 
 @app.get("/workbench/{session_id}/{signature}/totp")
@@ -890,10 +909,7 @@ def logo():
     return FileResponse(config.WEB_DIR / "logo.svg", media_type="image/svg+xml")
 
 
-I18N_LANGS = frozenset({
-    "zh-TW", "en", "ja", "ko", "ru", "uk", "pt", "vi", "th", "hi",
-    "de", "es", "fr", "it", "pl", "tr", "id", "fa", "ar",
-})
+I18N_LANGS = frozenset(config.UI_LANGS) - {"zh-CN"}
 STYLE_FILES = frozenset({
     "tokens", "layout", "modals", "agent", "rtl",
 })

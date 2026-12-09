@@ -283,6 +283,21 @@ async function api(path, options = {}) {
   return body?.data;
 }
 
+/* Pages opened inside profile windows (start page, runtime probe) cannot see the panel's localStorage,
+   so the panel keeps the server's copy of its interface language current. */
+let savedUiLang = null;
+function saveUiLang() {
+  const lang = window.MoltskinI18n?.getLang?.();
+  if (!lang || lang === savedUiLang) return;
+  savedUiLang = lang;
+  api("/settings", { method: "PUT", body: JSON.stringify({ ui_lang: lang }) }).catch((err) => {
+    savedUiLang = null;  // retried on the next load or language change
+    console.warn("Saving the interface language failed:", err);
+  });
+}
+document.addEventListener("DOMContentLoaded", saveUiLang);
+window.addEventListener("moltskin:langchange", saveUiLang);
+
 /* ---------------- 弹层 ---------------- */
 const pop = $("pop");
 let popAnchor = null;

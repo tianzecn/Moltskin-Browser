@@ -94,3 +94,24 @@ def test_flat_ipv4_record_with_no_ipv6_database(signed_session, data_dir, monkey
     assert api.post(endpoint, json={"ip": "1.1.1.1"}).json() == {
         "data": {"country": "AU", "city": "Sydney", "region": "New South Wales", "loc": "0,0", "timezone": "Australia/Sydney"},
     }
+
+
+def test_place_names_follow_the_panel_language(signed_session, data_dir, monkeypatch):
+    import maxminddb
+
+    api, endpoint = signed_session
+    directory = data_dir / "moltskin" / "geoip" / "mmdb"
+    directory.mkdir(parents=True)
+    path = directory / "GeoLite2-City.mmdb"
+    path.touch()
+    city = {"names": {"en": "Munich", "de": "München", "zh-CN": "慕尼黑", "pt-BR": "Munique"}}
+
+    @contextmanager
+    def read_local(filename):
+        yield {"8.8.8.8": {"country": {"iso_code": "DE"}, "city": city}}
+
+    monkeypatch.setattr(maxminddb, "open_database", read_local)
+    expected = {"zh-CN": "慕尼黑", "de": "München", "pt": "Munique", "ko": "Munich", "zh-TW": "Munich"}
+    for lang, name in expected.items():
+        db.set_setting("ui_lang", lang)
+        assert api.post(endpoint, json={"ip": "8.8.8.8"}).json()["data"]["city"] == name

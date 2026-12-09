@@ -101,10 +101,16 @@
   const ATTRS = ["placeholder", "title", "aria-label", "label"];
 
   let currentLang = "zh-CN";
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved && SUPPORTED_CODES.has(saved)) currentLang = saved;
-  } catch (_) {}
+  // Pages served into profile windows carry the panel language, since their localStorage is the profile's own.
+  const pageLang = document.documentElement.getAttribute("data-ui-lang");
+  if (pageLang && SUPPORTED_CODES.has(pageLang)) {
+    currentLang = pageLang;
+  } else {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved && SUPPORTED_CODES.has(saved)) currentLang = saved;
+    } catch (_) {}
+  }
   function syncDir() {
     const dir = RTL_LANGS.has(currentLang) ? "rtl" : "ltr";
     if (document.documentElement.getAttribute("dir") !== dir) {

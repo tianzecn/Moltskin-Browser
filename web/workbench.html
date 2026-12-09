@@ -407,6 +407,8 @@
       .details .ua-row { grid-template-columns: minmax(0, 1fr); }
     }
   </style>
+  <script src="/js/i18n-patterns.js" defer></script>
+  <script src="/i18n.js" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -560,6 +562,8 @@
 
   <script type="application/json" id="workbenchContext">__WORKBENCH_CONTEXT__</script>
   <script>
+    // The server marks the page with the panel's interface language; names and dates follow it.
+    const PAGE_LANG = document.documentElement.lang || "zh-CN";
     "use strict";
     const element = id => document.getElementById(id);
     const absent = "浏览器未提供";
@@ -570,12 +574,12 @@
     show("environmentName", profile.name);
     show("windowId", profile.id);
     const started = new Date(profile.started_at || "");
-    if (!Number.isNaN(started.getTime())) show("startedAt", started.toLocaleString("zh-CN", {hour12: false}));
+    if (!Number.isNaN(started.getTime())) show("startedAt", started.toLocaleString(PAGE_LANG, {hour12: false}));
     show("group", profile.group_name || "未分组");
     show("remark", profile.remark || "未填写");
     show("proxy", profile.proxy_label || "未提供");
     show("ua", navigator.userAgent);
-    show("language", navigator.languages.join("、") || navigator.language || absent);
+    show("language", navigator.languages.join(PAGE_LANG.startsWith("zh") ? "、" : ", ") || navigator.language || absent);
     show("browserTimezone", Intl.DateTimeFormat().resolvedOptions().timeZone || absent);
     show("platform", navigator.userAgentData?.platform || navigator.platform || absent);
     show("architecture", absent);
@@ -744,7 +748,7 @@
     function locationLabel(info) {
       let country = field(info.country, 2).toUpperCase();
       if (!/^[A-Z]{2}$/.test(country)) country = "";
-      if (country && Intl.DisplayNames) country = new Intl.DisplayNames(["zh-CN"], {type: "region"}).of(country);
+      if (country && Intl.DisplayNames) country = new Intl.DisplayNames([PAGE_LANG], {type: "region"}).of(country);
       return [...new Set([country, field(info.region), field(info.city)].filter(Boolean))].join(" · ");
     }
     function coordinates(value) {
@@ -756,7 +760,7 @@
     function startClock(zone) {
       if (!zone) return false;
       try {
-        const format = new Intl.DateTimeFormat("zh-CN", {
+        const format = new Intl.DateTimeFormat(PAGE_LANG, {
           timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit",
           hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
         });
