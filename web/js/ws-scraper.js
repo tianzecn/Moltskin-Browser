@@ -928,7 +928,9 @@
     if (f.login === "none" && ep.login !== "none") return false;
     if (f.login === "login" && ep.login === "none") return false;
     if (q) {
-      const hay = [ep.platform, ep.siteLabel, ep.key, ep.title, ep.label, ep.description, ep.category_label, ep.endpoint, ...(ep.fields || [])].join(" ").toLowerCase();
+      const shown = [ep.siteLabel, ep.title, ep.label, ep.description, ep.category_label];
+      const translated = window.MoltskinI18n ? shown.map((text) => window.MoltskinI18n.t(text || "")) : [];
+      const hay = [ep.platform, ep.key, ep.endpoint, ...shown, ...translated, ...(ep.fields || [])].join(" ").toLowerCase();
       return q.toLowerCase().split(/\s+/).filter(Boolean).every((t) => hay.includes(t));
     }
     return true;
@@ -1316,7 +1318,8 @@
 
     const sections = [];
     if (res.login_required) {
-      sections.push(`<div class="scli-warn-bar">该平台触发了登录墙或验证。请到「管理指纹窗口」打开 <b>${esc(res.profile || "")}</b> 手动登录一次，之后即可免登录复用。</div>`);
+      // One text node, so translations can place the window name where their grammar needs it.
+      sections.push(`<div class="scli-warn-bar">${esc(`该平台触发了登录墙或验证。请到「管理指纹窗口」打开「${res.profile || ""}」手动登录一次，之后即可免登录复用。`)}</div>`);
     }
     const pm = res.profile_meta;
     if (pm && typeof pm === "object" && Object.values(pm).some(Boolean)) {

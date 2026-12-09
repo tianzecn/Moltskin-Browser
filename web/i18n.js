@@ -97,7 +97,8 @@
   const REGION_ZH_RE = /^[\u4e00-\u9fff·\s]+\(([A-Z]{2})\)$/;
   const origText = new WeakMap();
   const origAttrs = new WeakMap();
-  const ATTRS = ["placeholder", "title", "aria-label"];
+  // "label" is translated on <optgroup> only (the group heading of a select).
+  const ATTRS = ["placeholder", "title", "aria-label", "label"];
 
   let currentLang = "zh-CN";
   try {
@@ -267,8 +268,8 @@
       }
     }
 
-    // 2. Attributes (placeholder, title, aria-label)
-    const els = root.querySelectorAll ? root.querySelectorAll("[placeholder],[title],[aria-label]") : [];
+    // 2. Attributes (placeholder, title, aria-label, optgroup label)
+    const els = root.querySelectorAll ? root.querySelectorAll("[placeholder],[title],[aria-label],optgroup[label]") : [];
     for (let i = 0; i < els.length; i++) {
       const el = els[i];
       if (isSkippedNode(el, true)) continue;
@@ -279,7 +280,7 @@
       }
       for (let j = 0; j < ATTRS.length; j++) {
         const attr = ATTRS[j];
-        if (!el.hasAttribute(attr)) continue;
+        if (!el.hasAttribute(attr) || (attr === "label" && el.tagName !== "OPTGROUP")) continue;
         const curVal = el.getAttribute(attr);
         let entry = saved[attr];
         if (!entry || (curVal !== entry.last && curVal !== entry.base)) {
