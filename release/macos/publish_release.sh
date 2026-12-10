@@ -4,7 +4,10 @@
 #   against the EXACT Chromium binary inside Moltskin.app -> archive raw evidence -> GitHub Release.
 #
 # Usage:
-#   ./release/macos/publish_release.sh [--dry-run] [--skip-build] [--prerelease]
+#   ./release/macos/publish_release.sh [--dry-run] [--skip-build] [--prerelease] [--unsigned]
+#
+# --unsigned publishes an ad-hoc signed, non-notarized DMG when no Developer ID is available: Gatekeeper
+# assessment is replaced by a strict codesign check and the release notes say the build is not notarized.
 #
 # Prerequisites:
 #   1. Bump __version__ in moltskin/__init__.py, align README*.md / NOTICE, commit & push to main.
@@ -18,12 +21,14 @@ cd "$ROOT"
 
 DRY_RUN=0
 SKIP_BUILD=0
+UNSIGNED=0
 PRERELEASE_FLAG="--prerelease"
 
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=1 ;;
     --skip-build) SKIP_BUILD=1 ;;
+    --unsigned) UNSIGNED=1 ;;
     --stable) PRERELEASE_FLAG="" ;;
     --prerelease) PRERELEASE_FLAG="--prerelease" ;;
     *)
@@ -66,8 +71,13 @@ if [[ ! -f "$DMG_PATH" || ! -f "$SHA_PATH" || ! -x "$APP_CHROMIUM" ]]; then
   exit 1
 fi
 
-echo "==> [3/6] Assessing macOS Gatekeeper signature..."
-spctl --assess --type open --context context:primary-signature -v "$DMG_PATH"
+if [[ "$UNSIGNED" -eq 1 ]]; then
+  echo "==> [3/6] Unsigned build: verifying the ad-hoc signature of the packaged app (no Gatekeeper/notarization)..."
+  codesign --verify --deep --strict --verbose=2 "$ROOT/dist/Moltskin.app"
+else
+  echo "==> [3/6] Assessing macOS Gatekeeper signature..."
+  spctl --assess --type open --context context:primary-signature -v "$DMG_PATH"
+fi
 
 echo "==> [4/6] Running strict native acceptance directly on packaged Chromium binary..."
 rm -rf "$EVIDENCE_DIR" "$EVIDENCE_TAR"
@@ -90,12 +100,17 @@ fi
 
 echo "==> [6/6] Publishing GitHub Release ${TAG}..."
 CHROMIUM_VER="$(uv run python -c 'import json; print(json.load(open("chromium/upstream.json"))["version"])')"
+if [[ "$UNSIGNED" -eq 1 ]]; then
+  SIGNING_NOTE="ad-hoc signed, **not** Developer ID signed or Apple notarized; on first launch right-click › Open, or run \`xattr -dr com.apple.quarantine /Applications/Moltskin.app\`"
+else
+  SIGNING_NOTE="Developer ID signed, Apple notarized & stapled, \`spctl --assess\` accepted"
+fi
 NOTES_FILE="$(mktemp "${TMPDIR:-/tmp}/moltskin-release-notes.XXXXXX.md")"
 trap 'rm -f "$NOTES_FILE"' EXIT
 cat > "$NOTES_FILE" <<EOF
 ## Moltskin ${TAG} (Chromium ${CHROMIUM_VER})
 
-- **macOS ${ARCH_LABEL} (\`${ARCH}\`) Installer**: \`$(basename "$DMG_PATH")\` (Developer ID signed, Apple notarized & stapled, \`spctl --assess\` accepted)
+- **macOS ${ARCH_LABEL} (\`${ARCH}\`) Installer**: \`$(basename "$DMG_PATH")\` (${SIGNING_NOTE})
 - **SHA-256**: \`$(awk '{print $1}' "$SHA_PATH")\`
 - **Attached Raw Evidence**: \`build-manifest.json\`, \`acceptance-report.md\`, \`$(basename "$EVIDENCE_TAR")\` (contains \`junit.xml\`, \`pytest.log\`, \`build-manifest.json\`, and JSON/Markdown reports)
 
