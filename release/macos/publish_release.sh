@@ -106,37 +106,56 @@ else
   SIGNING_NOTE="Developer ID signed, Apple notarized & stapled, \`spctl --assess\` accepted"
 fi
 NOTES_FILE="$(mktemp "${TMPDIR:-/tmp}/moltskin-release-notes.XXXXXX.md")"
-trap 'rm -f "$NOTES_FILE"' EXIT
+# arm64 and x86_64 share one release, so the evidence files carry the architecture in their names.
+ASSET_DIR="$(mktemp -d "${TMPDIR:-/tmp}/moltskin-release-assets.XXXXXX")"
+trap 'rm -rf "$NOTES_FILE" "$NOTES_FILE.merged" "$ASSET_DIR"' EXIT
+MANIFEST_ASSET="$ASSET_DIR/build-manifest-macos-${ARCH}.json"
+REPORT_ASSET="$ASSET_DIR/acceptance-report-macos-${ARCH}.md"
+cp "$EVIDENCE_DIR/build-manifest.json" "$MANIFEST_ASSET"
+cp "$EVIDENCE_DIR/acceptance-report.md" "$REPORT_ASSET"
+SECTION_BEGIN="<!-- moltskin-release-section:macos-${ARCH} -->"
+SECTION_END="<!-- /moltskin-release-section:macos-${ARCH} -->"
 cat > "$NOTES_FILE" <<EOF
+${SECTION_BEGIN}
 ## Moltskin ${TAG} (Chromium ${CHROMIUM_VER})
 
 - **macOS ${ARCH_LABEL} (\`${ARCH}\`) Installer**: \`$(basename "$DMG_PATH")\` (${SIGNING_NOTE})
 - **SHA-256**: \`$(awk '{print $1}' "$SHA_PATH")\`
-- **Attached Raw Evidence**: \`build-manifest.json\`, \`acceptance-report.md\`, \`$(basename "$EVIDENCE_TAR")\` (contains \`junit.xml\`, \`pytest.log\`, \`build-manifest.json\`, and JSON/Markdown reports)
+- **Attached Raw Evidence**: \`$(basename "$MANIFEST_ASSET")\`, \`$(basename "$REPORT_ASSET")\`, \`$(basename "$EVIDENCE_TAR")\` (contains \`junit.xml\`, \`pytest.log\`, \`build-manifest.json\`, and JSON/Markdown reports)
 
 ---
 
 $(cat "$EVIDENCE_DIR/acceptance-report.md")
+${SECTION_END}
 EOF
 
 if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
   gh release upload "$TAG" -R "$REPO" \
-    "$DMG_PATH" "$SHA_PATH" "$EVIDENCE_TAR" \
-    "$EVIDENCE_DIR/build-manifest.json" "$EVIDENCE_DIR/acceptance-report.md" \
+    "$DMG_PATH" "$SHA_PATH" "$EVIDENCE_TAR" "$MANIFEST_ASSET" "$REPORT_ASSET" \
     --clobber
-  # arm64 and x86_64 publish to the same tag from their own Macs. Append this
-  # architecture's notes once and never replace the other architecture's section.
-  EXISTING_NOTES="$(gh release view "$TAG" -R "$REPO" --json body -q .body)"
-  if ! grep -qF "$(basename "$DMG_PATH")" <<<"$EXISTING_NOTES"; then
-    { printf '%s\n\n' "$EXISTING_NOTES"; cat "$NOTES_FILE"; } > "$NOTES_FILE.merged"
-    gh release edit "$TAG" -R "$REPO" --notes-file "$NOTES_FILE.merged"
-    rm -f "$NOTES_FILE.merged"
-  fi
+  # arm64 and x86_64 publish to the same tag from their own Macs. Replace this
+  # architecture's marked section (a re-upload changes its SHA-256 and report),
+  # append it when absent, and leave the other architecture's section untouched.
+  gh release view "$TAG" -R "$REPO" --json body -q .body > "$NOTES_FILE.merged"
+  uv run python - "$NOTES_FILE.merged" "$NOTES_FILE" "$SECTION_BEGIN" "$SECTION_END" <<'PY'
+import sys
+from pathlib import Path
+
+body_path, section_path, begin, end = sys.argv[1:]
+body = Path(body_path).read_text(encoding="utf-8").strip()
+section = Path(section_path).read_text(encoding="utf-8").strip()
+start, stop = body.find(begin), body.find(end)
+if start != -1 and stop > start:
+    body = body[:start] + section + body[stop + len(end):]
+else:
+    body = f"{body}\n\n{section}" if body else section
+Path(body_path).write_text(body.strip() + "\n", encoding="utf-8")
+PY
+  gh release edit "$TAG" -R "$REPO" --notes-file "$NOTES_FILE.merged"
 else
   # shellcheck disable=SC2086
   gh release create "$TAG" -R "$REPO" \
-    "$DMG_PATH" "$SHA_PATH" "$EVIDENCE_TAR" \
-    "$EVIDENCE_DIR/build-manifest.json" "$EVIDENCE_DIR/acceptance-report.md" \
+    "$DMG_PATH" "$SHA_PATH" "$EVIDENCE_TAR" "$MANIFEST_ASSET" "$REPORT_ASSET" \
     $PRERELEASE_FLAG \
     --target main \
     --title "Moltskin ${TAG} (Chromium ${CHROMIUM_VER})" \
