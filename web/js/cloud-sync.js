@@ -485,6 +485,7 @@ async function cloudUploadAll() {
 function renderCloudSameName() {
   const items = cloudUnsynced.filter((item) => item.cloud_copy);
   $("cloudSameName").hidden = !items.length;
+  $("cloudSameNameAll").hidden = items.length < 2;
   $("cloudSameNameList").innerHTML = items.map((item) => {
     const id = esc(item.id);
     const copy = item.cloud_copy;
@@ -705,6 +706,77 @@ $("cloudSameNameList").onclick = async (ev) => {
     ? await cloudReplaceWithCloud(item)
     : await withCloudButton(btn, "上传中…", () => cloudKeepBoth(item));
   if (changed) await loadCloudAccount();
+};
+
+/* One same-named profile, as in the single-item actions but without asking again; throws on
+   the first failing step, leaving the local data in place (moved to a new ID at most). */
+async function cloudResolveSameName(item, mode) {
+  const copy = item.cloud_copy;
+  const post = (path, body = {}) => api(path, { method: "POST", body: JSON.stringify(body) });
+  const download = () => post(`/cloud/profiles/${encodeURIComponent(copy.id)}/download`, { workspace_id: copy.workspace_id });
+  const localId = copy.same_id ? (await post(`/cloud/profiles/${encodeURIComponent(item.id)}/detach`)).id : item.id;
+  if (mode === "replace") {
+    await post(`/profiles/${encodeURIComponent(localId)}/trash`);
+    if (!copy.on_this_device) await download();
+  } else {
+    await post(`/cloud/profiles/${encodeURIComponent(localId)}/upload`);
+    if (copy.same_id) await download();
+  }
+}
+
+/* "Replace all" / "keep all": one confirmation, then each profile on its own, so a running or
+   failing profile only skips itself and stays in the list. */
+async function cloudResolveAllSameName(mode, btn) {
+  const items = cloudUnsynced.filter((item) => item.cloud_copy);
+  if (!items.length) return false;
+  const replace = mode === "replace";
+  const ok = await askConfirm(replace ? {
+    title: "全部用云端取代",
+    text: `<p>这 ${items.length} 个本机环境会移入回收站，改用云端的同名环境。</p><p>需要时可以在回收站恢复它和它的浏览数据。</p>`,
+    okText: "全部取代",
+    danger: true,
+  } : {
+    title: "全部保留",
+    text: `<p>这 ${items.length} 个本机环境会作为独立的环境上传，云端的同名环境也会保留。</p>`,
+    okText: "全部保留",
+  });
+  if (!ok) return false;
+  const label = btn.textContent;
+  const buttons = [$("cloudSameReplaceAll"), $("cloudSameKeepAll"), $("cloudUploadAll")];
+  buttons.forEach((b) => { b.disabled = true; });
+  let done = 0;
+  const running = [];
+  const failed = [];
+  try {
+    for (const [index, item] of items.entries()) {
+      btn.textContent = `处理中 ${index + 1}/${items.length}…`;
+      try {
+        await cloudResolveSameName(item, mode);
+        done += 1;
+      } catch (err) {
+        if (["PROFILE_RUNNING", "PROFILE_LOCKED", "PROFILE_BUSY"].includes(err.code)) running.push(item.name);
+        else failed.push({ name: item.name, message: err.message });
+      }
+    }
+  } finally {
+    buttons.forEach((b) => { b.disabled = false; });
+    btn.textContent = label;
+  }
+  toast(replace ? `已用云端取代 ${done} 个环境` : `已保留 ${done} 个环境`, !done);
+  if (running.length) toast(`${running.length} 个环境正在使用，关闭后再处理：${running.join("、")}`, true);
+  if (failed.length) {
+    toast(`${failed.length} 个环境处理失败：${failed.map((x) => x.name).join("、")}`, true);
+    toast(failed[0].message, true);
+  }
+  await refresh();
+  return true;
+}
+
+$("cloudSameReplaceAll").onclick = async (ev) => {
+  if (await cloudResolveAllSameName("replace", ev.currentTarget)) await loadCloudAccount();
+};
+$("cloudSameKeepAll").onclick = async (ev) => {
+  if (await cloudResolveAllSameName("keep", ev.currentTarget)) await loadCloudAccount();
 };
 
 /* Upload the local profile as a profile of its own. Under the cloud copy's ID it first moves

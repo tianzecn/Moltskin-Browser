@@ -440,7 +440,13 @@
                     <button class="btn small" type="button" id="cloudUploadAll" hidden>上传全部本机环境</button>
                   </div>
                   <div class="cloud-same-name" id="cloudSameName" hidden>
-                    <p class="st-row-desc">这些本机环境和云端的环境同名。它们是不同的环境，各有自己的 Cookie 和登录状态，请逐个选择保留哪一份。</p>
+                    <div class="cloud-same-name-head">
+                      <p class="st-row-desc">这些本机环境和云端的环境同名。它们是不同的环境，各有自己的 Cookie 和登录状态，请逐个选择保留哪一份。</p>
+                      <div class="cloud-same-name-all" id="cloudSameNameAll" hidden>
+                        <button class="btn small" type="button" id="cloudSameReplaceAll">全部用云端取代</button>
+                        <button class="btn small" type="button" id="cloudSameKeepAll">全部保留</button>
+                      </div>
+                    </div>
                     <div class="km-list" id="cloudSameNameList" aria-live="polite"></div>
                   </div>
                   <div class="km-list" id="cloudList" aria-live="polite" aria-labelledby="cloudListLabel"></div>
