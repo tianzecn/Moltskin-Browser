@@ -435,7 +435,14 @@
                   <div class="km-list" id="cloudTeamList" aria-labelledby="cloudTeamsLabel"></div>
                 </div>
                 <div class="cloud-section">
-                  <div class="cloud-section-head"><span class="st-row-label" id="cloudListLabel">云端环境</span></div>
+                  <div class="cloud-section-head">
+                    <span class="st-row-label" id="cloudListLabel">云端环境</span>
+                    <button class="btn small" type="button" id="cloudUploadAll" hidden>上传全部本机环境</button>
+                  </div>
+                  <div class="cloud-same-name" id="cloudSameName" hidden>
+                    <p class="st-row-desc">这些本机环境和云端的环境同名。它们是不同的环境，各有自己的 Cookie 和登录状态，请逐个选择保留哪一份。</p>
+                    <div class="km-list" id="cloudSameNameList" aria-live="polite"></div>
+                  </div>
                   <div class="km-list" id="cloudList" aria-live="polite" aria-labelledby="cloudListLabel"></div>
                 </div>
               </div>

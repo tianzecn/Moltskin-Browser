@@ -464,6 +464,82 @@ def test_deleting_a_cloud_profile_keeps_the_local_one(client, server):
     assert client.post(f"/api/v1/cloud/profiles/{profile['id']}/upload").json()["data"]["revision"] == 1
 
 
+def test_the_list_names_local_profiles_not_yet_uploaded_and_flags_same_named_cloud_copies(client, server):
+    """Upload all works from this list; a same-named cloud copy came from another device."""
+    register(client)
+    uploaded = create_profile(client, "已上传")
+    client.post(f"/api/v1/cloud/profiles/{uploaded['id']}/upload").raise_for_status()
+    elsewhere = create_profile(client, "TikTok Main")
+    client.post(f"/api/v1/cloud/profiles/{elsewhere['id']}/upload").raise_for_status()
+    forget_locally(elsewhere["id"])  # now only in the cloud, as if uploaded by another device
+    same_name = create_profile(client, "TikTok Main ")
+    local_only = create_profile(client, "只在本机")
+
+    unsynced = client.get("/api/v1/cloud/profiles").json()["data"]["unsynced"]
+    mine = {item["id"]: item for item in unsynced if item["id"] in {uploaded["id"], elsewhere["id"], same_name["id"], local_only["id"]}}
+    assert set(mine) == {same_name["id"], local_only["id"]}
+    assert mine[same_name["id"]]["cloud_copy"]["id"] == elsewhere["id"]
+    assert mine[same_name["id"]]["cloud_copy"]["on_this_device"] is False
+    assert mine[local_only["id"]]["cloud_copy"] is None
+
+    # Auto sync brings the other device's copy here; it stays the match, now on this device.
+    client.post(f"/api/v1/cloud/profiles/{elsewhere['id']}/download").raise_for_status()
+    unsynced = client.get("/api/v1/cloud/profiles").json()["data"]["unsynced"]
+    match = next(item for item in unsynced if item["id"] == same_name["id"])["cloud_copy"]
+    assert match["id"] == elsewhere["id"] and match["on_this_device"] is True
+
+    client.post(f"/api/v1/cloud/profiles/{local_only['id']}/upload").raise_for_status()
+    unsynced = client.get("/api/v1/cloud/profiles").json()["data"]["unsynced"]
+    assert local_only["id"] not in {item["id"] for item in unsynced}
+
+
+def test_a_local_profile_under_the_id_of_another_devices_upload_moves_aside_with_its_data(client, server):
+    """Starter profiles have the same fixed IDs on every install; this device's own copy is kept whole."""
+    register(client)
+    profile = create_profile(client, "TikTok · 短视频主号", account_username="cloud@example.com")
+    pid = profile["id"]
+    base = Path(profile["user_data_dir"])
+    (base / "Default").mkdir(parents=True, exist_ok=True)
+    (base / "Default" / "History").write_bytes(b"cloud-history")
+    client.post(f"/api/v1/cloud/profiles/{pid}/upload").raise_for_status()
+    # As on a second device: its own profile under the same ID, never linked to the cloud copy.
+    cloud_transfer.forget(client.get("/api/v1/cloud/profiles").json()["data"]["items"][0]["workspace_id"], pid)
+    client.patch(f"/api/v1/profiles/{pid}", json={"account_username": "local@example.com",
+                                                   "account_password": "local-pass"}).raise_for_status()
+    (base / "Default" / "History").write_bytes(b"local-history")
+    with db.session() as conn:
+        sort_order = conn.execute("SELECT sort_order FROM profiles WHERE id=?", (pid,)).fetchone()["sort_order"]
+
+    item = next(i for i in client.get("/api/v1/cloud/profiles").json()["data"]["unsynced"] if i["id"] == pid)
+    assert item["cloud_copy"]["id"] == pid
+    assert item["cloud_copy"]["same_id"] is True and item["cloud_copy"]["on_this_device"] is False
+
+    detached = client.post(f"/api/v1/cloud/profiles/{pid}/detach")
+    assert detached.status_code == 200, detached.text
+    new_id = detached.json()["data"]["id"]
+    assert new_id != pid
+    with db.session() as conn:
+        assert conn.execute("SELECT 1 FROM profiles WHERE id=?", (pid,)).fetchone() is None
+        row = conn.execute("SELECT * FROM profiles WHERE id=?", (new_id,)).fetchone()
+    assert row["name"] == "TikTok · 短视频主号" and row["sort_order"] == sort_order
+    assert row["account_username"] == "local@example.com"
+    assert secret_store.decrypt(row["account_password"]) == "local-pass"
+    assert (Path(row["user_data_dir"]) / "Default" / "History").read_bytes() == b"local-history"
+    assert not base.exists()
+
+    # Now an ordinary same-named profile; the cloud copy can come here next to it.
+    item = next(i for i in client.get("/api/v1/cloud/profiles").json()["data"]["unsynced"] if i["id"] == new_id)
+    assert item["cloud_copy"]["id"] == pid and item["cloud_copy"]["same_id"] is False
+    client.post(f"/api/v1/cloud/profiles/{pid}/download").raise_for_status()
+    with db.session() as conn:
+        cloud_row = conn.execute("SELECT * FROM profiles WHERE id=?", (pid,)).fetchone()
+    assert cloud_row["account_username"] == "cloud@example.com"
+    assert (Path(cloud_row["user_data_dir"]) / "Default" / "History").read_bytes() == b"cloud-history"
+
+    refused = client.post(f"/api/v1/cloud/profiles/{pid}/detach")
+    assert refused.status_code == 409 and refused.json()["error"]["code"] == "ALREADY_SYNCED"
+
+
 TOTP_SECRET = "JBSWY3DPEHPK3PXP"
 
 

@@ -215,17 +215,22 @@ def remove_local(profile_id: str, *, actor: str = "autosync") -> None:
 
     Raises launcher.LaunchError while the profile is running.
     """
-    with launcher.reserve_profiles_for_data([profile_id]):
-        with db.session() as conn:
-            conn.execute("BEGIN IMMEDIATE")
-            directory = None
-            if conn.execute("SELECT 1 FROM profiles WHERE id=?", (profile_id,)).fetchone():
-                directory = recycle.remove_profile_record(conn, profile_id, True)
-            conn.execute("DELETE FROM cloud_profiles WHERE profile_id=?", (profile_id,))
-            profile_credentials.remove(conn, profile_id)
+    with launcher.reserve_profiles_for_data([profile_id]), db.session() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        directory = _remove_record(conn, profile_id)
     if directory is not None:
         shutil.rmtree(directory, ignore_errors=True)
     db.log("cloud.team_profile_removed", profile_id, {}, actor=actor)
+
+
+def _remove_record(conn, profile_id: str) -> str | None:
+    """Delete the profile row, its sync records and saved logins; returns the data directory to remove."""
+    directory = None
+    if conn.execute("SELECT 1 FROM profiles WHERE id=?", (profile_id,)).fetchone():
+        directory = recycle.remove_profile_record(conn, profile_id, True)
+    conn.execute("DELETE FROM cloud_profiles WHERE profile_id=?", (profile_id,))
+    profile_credentials.remove(conn, profile_id)
+    return directory
 
 
 # ---------------------------------------------------------------------------
@@ -268,7 +273,44 @@ def list_view(account: Account) -> dict[str, Any]:
         if ws.key is not None:
             items.extend(_workspace_items(account, ws, locals_))
     return {"host_os": cloud_account.host_os(), "workspaces": [workspace_view(ws) for ws in workspaces],
-            "items": items}
+            "items": items, "unsynced": unsynced_local(items, locals_)}
+
+
+def unsynced_local(items: list[dict[str, Any]], locals_: dict[str, Any]) -> list[dict[str, Any]]:
+    """Local profiles never uploaded, oldest first, each with the cloud profile it collides with.
+
+    Profiles of the same name on two devices are separate profiles with their own logins, so
+    the user decides about those; ``cloud_copy`` is the most recently uploaded cloud profile
+    with that name, if any. A local profile without a sync record whose ID is in the cloud is a
+    separate profile under the same ID (starter profiles are seeded with fixed IDs on every
+    install): its ``cloud_copy`` has ``same_id``, and it has to be moved to a new ID (``detach``)
+    before the cloud copy can come here.
+    """
+    tracked_ids = set(all_tracked())
+    by_id = {item["id"]: item for item in items}
+    by_name: dict[str, dict[str, Any]] = {}
+    for item in sorted(items, key=lambda item: item["updated_at"] or ""):
+        by_name[item["name"].strip()] = item
+    rows = sorted(locals_.values(), key=lambda row: (row["updated_at"] or "", row["id"]))
+    unsynced = []
+    for row in rows:
+        if row["id"] in tracked_ids:
+            continue
+        same_id = row["id"] in by_id
+        match = by_id[row["id"]] if same_id else by_name.get((row["name"] or "").strip())
+        unsynced.append({
+            "id": row["id"],
+            "name": row["name"],
+            "cloud_copy": None if match is None else {
+                "id": match["id"],
+                "workspace_id": match["workspace_id"],
+                "same_id": same_id,
+                "on_this_device": not same_id and match["id"] in locals_,
+                "updated_by": match["updated_by"],
+                "updated_at": match["updated_at"],
+            },
+        })
+    return unsynced
 
 
 def _workspace_items(account: Account, ws: Workspace, locals_: dict[str, Any]) -> list[dict[str, Any]]:
@@ -520,25 +562,79 @@ def _apply_snapshot(
     settings_api, profile_id: str, item: Any, snapshot: cloud_snapshot.Snapshot
 ) -> tuple[dict[str, Any], str]:
     with launcher.reserve_profiles_for_data([profile_id]):
-        local = _local_profile(profile_id)
-        created = local is None
+        return _write_snapshot(settings_api, profile_id, item, snapshot)
+
+
+def _write_snapshot(
+    settings_api, profile_id: str, item: Any, snapshot: cloud_snapshot.Snapshot
+) -> tuple[dict[str, Any], str]:
+    """Create or replace the profile from ``snapshot``. The caller holds the profile's data reservation."""
+    local = _local_profile(profile_id)
+    created = local is None
+    if created:
+        name = settings_api._store_import_profile(item, profile_id=profile_id, proxy_password=True)
+    else:
+        name = settings_api._update_import_profile(profile_id, item, proxy_password=True)
+    profile_dir = Path(_local_profile(profile_id)["user_data_dir"])
+    try:
+        summary = cloud_snapshot.apply(snapshot, profile_id, profile_dir)
+        digest = current_digest(_local_profile(profile_id))
+    except BaseException:
         if created:
-            name = settings_api._store_import_profile(item, profile_id=profile_id, proxy_password=True)
-        else:
-            name = settings_api._update_import_profile(profile_id, item, proxy_password=True)
-        profile_dir = Path(_local_profile(profile_id)["user_data_dir"])
-        try:
-            summary = cloud_snapshot.apply(snapshot, profile_id, profile_dir)
-            digest = current_digest(_local_profile(profile_id))
-        except BaseException:
-            if created:
-                with db.session() as conn:
-                    conn.execute("BEGIN IMMEDIATE")
-                    directory = recycle.remove_profile_record(conn, profile_id, True)
-                if directory is not None:
-                    shutil.rmtree(directory, ignore_errors=True)
-            raise
+            with db.session() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                directory = _remove_record(conn, profile_id)
+            if directory is not None:
+                shutil.rmtree(directory, ignore_errors=True)
+        raise
     return {"name": name, "created": created, **summary}, digest
+
+
+def detach(profile_id: str, *, actor: str = "local") -> dict[str, Any]:
+    """Move a local profile that was never linked to the cloud to a new ID, with all its data.
+
+    Every install seeds its starter profiles under the same fixed IDs, so a starter profile
+    uploaded from another device has the ID of this device's own, separate starter profile.
+    Moving the local one aside frees the ID for the cloud copy. The copy goes through the same
+    snapshot as a sync between devices, so it keeps the configuration, cookies, site storage,
+    bookmarks, history, extensions, saved logins and open tabs. Records elsewhere in Moltskin
+    that refer to the profile by ID (stores, schedules, agent memories) stay with the old ID.
+
+    Raises CloudError (ALREADY_SYNCED for a profile linked to a cloud copy) and
+    launcher.LaunchError while the profile is running.
+    """
+    local = _local_profile(profile_id)
+    if local is None:
+        raise CloudError("PROFILE_NOT_FOUND", "环境不存在", 404)
+    if tracked_in(profile_id) is not None:
+        raise CloudError("ALREADY_SYNCED", "这个环境已经和云端同步，不需要分开", 409)
+    settings_api = _import_export()
+    from . import main  # imported lazily for the same reason as _import_export
+
+    new_profile_id = main.new_id("pf")
+    with launcher.reserve_profiles_for_data([profile_id, new_profile_id]):
+        with tempfile.TemporaryDirectory(dir=cloud_snapshot.staging_dir(), prefix="detach-") as tmp:
+            archive = Path(tmp) / "snapshot.tgz"
+            item = _export_item(profile_id, local["proxy_id"])
+            try:
+                with archive.open("wb") as out:
+                    cloud_snapshot.pack(profile_id, Path(local["user_data_dir"]), item, cloud_account.host_os(), out)
+                snapshot = cloud_snapshot.unpack(archive, Path(tmp) / "unpacked")
+                _write_snapshot(settings_api, new_profile_id, settings_api._read_import_profile(snapshot.profile), snapshot)
+            except (ValueError, ValidationError, cookies.CookieImportError, OSError, sqlite3.Error) as exc:
+                # The original is untouched; a half-written copy was removed by _write_snapshot.
+                raise CloudError("DETACH_FAILED", f"复制环境数据失败：{exc}", 500) from exc
+        with db.session() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            original = conn.execute("SELECT name, sort_order FROM profiles WHERE id=?", (profile_id,)).fetchone()
+            directory = _remove_record(conn, profile_id)
+            # The copy was created while the original still held its name and place in the list.
+            conn.execute("UPDATE profiles SET name=?, sort_order=? WHERE id=?",
+                         (original["name"], original["sort_order"], new_profile_id))
+    if directory is not None:
+        shutil.rmtree(directory, ignore_errors=True)
+    db.log("cloud.detach", new_profile_id, {"from": profile_id}, actor=actor)
+    return {"id": new_profile_id, "from": profile_id, "name": original["name"]}
 
 
 # ---------------------------------------------------------------------------

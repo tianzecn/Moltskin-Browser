@@ -31,6 +31,7 @@ let cloudMode = "login";
 let cloudBusy = false;
 let cloudWorkspaces = [];
 let cloudItems = [];
+let cloudUnsynced = [];
 let teamOpenId = "";
 let teamMemberList = [];
 
@@ -208,6 +209,9 @@ async function loadCloudList() {
     const data = await api("/cloud/profiles");
     cloudItems = data.items || [];
     cloudWorkspaces = data.workspaces || cloudWorkspaces;
+    cloudUnsynced = data.unsynced || [];
+    $("cloudUploadAll").hidden = !cloudUnsynced.some((item) => !item.cloud_copy);
+    renderCloudSameName();
     if (!cloudItems.length) {
       box.innerHTML = `<div class="st-row-desc cloud-empty">云端还没有环境。打开环境详情，在「云端同步」里上传。</div>`;
       return;
@@ -436,6 +440,115 @@ async function cloudUpload(profileId, force = false, workspaceId = null) {
   }
 }
 
+/* Upload every local profile that has never been uploaded, one request each so a running or
+   failing profile only skips itself. A same-named cloud profile came from another device and
+   has its own logins, so those are listed for the user to decide one by one. */
+async function cloudUploadAll() {
+  const fresh = cloudUnsynced.filter((item) => !item.cloud_copy);
+  const sameName = cloudUnsynced.length - fresh.length;
+  if (!fresh.length) return false;
+  const text = [`<p>把这台电脑上还没上传的 ${fresh.length} 个环境加密上传到个人空间，同一账号的其他设备会自动下载它们。</p>`];
+  if (sameName) text.push(`<p>另有 ${sameName} 个环境和云端的环境同名，这次不会上传，请在下方逐个选择。</p>`);
+  if (!(await askConfirm({ title: "上传全部本机环境", text: text.join(""), okText: "开始上传" }))) return false;
+
+  const btn = $("cloudUploadAll");
+  const label = btn.textContent;
+  btn.disabled = true;
+  let uploaded = 0;
+  const running = [];
+  const failed = [];
+  try {
+    for (const [index, item] of fresh.entries()) {
+      btn.textContent = `上传中 ${index + 1}/${fresh.length}…`;
+      try {
+        await api(`/cloud/profiles/${encodeURIComponent(item.id)}/upload`, { method: "POST", body: "{}" });
+        uploaded += 1;
+      } catch (err) {
+        if (err.code === "PROFILE_RUNNING" || err.code === "PROFILE_LOCKED") running.push(item.name);
+        else failed.push({ name: item.name, message: err.message });
+      }
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+  toast(`已上传 ${uploaded} 个环境`, !uploaded);
+  if (running.length) toast(`${running.length} 个环境正在使用，关闭后再上传：${running.join("、")}`, true);
+  if (failed.length) {
+    // Names and the reason in separate toasts, so the server's message translates on its own.
+    toast(`${failed.length} 个环境上传失败：${failed.map((x) => x.name).join("、")}`, true);
+    toast(failed[0].message, true);
+  }
+  return uploaded > 0;
+}
+
+function renderCloudSameName() {
+  const items = cloudUnsynced.filter((item) => item.cloud_copy);
+  $("cloudSameName").hidden = !items.length;
+  $("cloudSameNameList").innerHTML = items.map((item) => {
+    const id = esc(item.id);
+    const copy = item.cloud_copy;
+    // Same ID: a starter profile seeded on every install, uploaded from another device.
+    const meta = [copy.same_id ? "另一台设备上传过同一个环境" : "云端已有同名环境"];
+    if (copy.updated_by) meta.push(`${copy.updated_by} 上传于 ${fmtTime(copy.updated_at)}`);
+    return `
+      <div class="km-row">
+        <div class="km-main">
+          <span class="km-dot busy" aria-hidden="true"></span>
+          <div class="km-info">
+            <div class="km-title"><span class="km-ver" data-no-i18n>${esc(item.name)}</span></div>
+            <div class="km-desc">${meta.map((part) => `<span>${esc(part)}</span>`).join(" · ")}</div>
+          </div>
+        </div>
+        <div class="km-act">
+          <button class="btn small" type="button" data-same-replace="${id}">用云端取代本机</button>
+          <button class="btn small" type="button" data-same-keep="${id}">两个都保留</button>
+        </div>
+      </div>`;
+  }).join("");
+}
+
+/* A local profile under the ID of the cloud copy (starter profiles have the same IDs on every
+   install) first moves to a new ID with all its data, so the cloud copy can come here.
+   Returns the local profile's ID afterwards, or null if it could not be moved. */
+async function cloudLocalId(item) {
+  if (!item.cloud_copy.same_id) return item.id;
+  try {
+    const result = await api(`/cloud/profiles/${encodeURIComponent(item.id)}/detach`, { method: "POST" });
+    await refresh();
+    return result.id;
+  } catch (err) {
+    toast(err.message, true);
+    return null;
+  }
+}
+
+/* The local profile goes to the recycle bin (restorable with its browsing data) and the
+   same-named cloud profile is used instead. The local one leaves first, so the downloaded copy
+   keeps its name; if the download fails, the cloud list still offers it. */
+async function cloudReplaceWithCloud(item) {
+  const ok = await askConfirm({
+    title: "用云端取代本机",
+    text: `<p>本机的「${esc(item.name)}」会移入回收站，改用云端的同名环境。</p><p>需要时可以在回收站恢复它和它的浏览数据。</p>`,
+    okText: "用云端取代",
+    danger: true,
+  });
+  if (!ok) return false;
+  const copy = item.cloud_copy;
+  const localId = await cloudLocalId(item);
+  if (!localId) return false;
+  try {
+    await api(`/profiles/${encodeURIComponent(localId)}/trash`, { method: "POST" });
+  } catch (err) {
+    toast(err.message, true);
+    return localId !== item.id;
+  }
+  toast(`本机的「${item.name}」已移入回收站`);
+  if (!copy.on_this_device) await cloudDownload(copy.id, item.name, false, copy.workspace_id);
+  await refresh();
+  return true;
+}
+
 async function cloudDownload(profileId, name, hasLocal, workspaceId = null) {
   if (hasLocal) {
     const ok = await askConfirm({
@@ -579,6 +692,33 @@ $("cloudList").onclick = async (ev) => {
   }
   if (changed) await loadCloudAccount();
 };
+
+$("cloudUploadAll").onclick = async () => {
+  if (await cloudUploadAll()) await loadCloudAccount();
+};
+$("cloudSameNameList").onclick = async (ev) => {
+  const btn = ev.target.closest("[data-same-replace], [data-same-keep]");
+  if (!btn) return;
+  const item = cloudUnsynced.find((x) => x.id === (btn.dataset.sameReplace || btn.dataset.sameKeep));
+  if (!item) return;
+  const changed = btn.dataset.sameReplace
+    ? await cloudReplaceWithCloud(item)
+    : await withCloudButton(btn, "上传中…", () => cloudKeepBoth(item));
+  if (changed) await loadCloudAccount();
+};
+
+/* Upload the local profile as a profile of its own. Under the cloud copy's ID it first moves
+   to a new ID, and the cloud copy then comes here next to it. */
+async function cloudKeepBoth(item) {
+  const localId = await cloudLocalId(item);
+  if (!localId) return false;
+  await cloudUpload(localId);
+  if (localId !== item.id) {
+    const copy = item.cloud_copy;
+    await cloudDownload(copy.id, item.name, false, copy.workspace_id);
+  }
+  return true;
+}
 
 $("cloudTeamCreate").onclick = async () => {
   const name = await askText({

@@ -568,6 +568,8 @@
 .cloud-section { margin-top: 14px; }
 .cloud-section > .st-row-desc { display: block; margin: 2px 0 4px; }
 .cloud-section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.cloud-same-name { margin: 6px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border-soft); }
+.cloud-same-name > .st-row-desc { display: block; margin: 2px 0 4px; }
 .cloud-group-head {
   font-size: 11.5px; font-weight: 600; color: var(--muted); padding: 10px 0 2px;
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap; overflow-wrap: anywhere;

@@ -221,6 +221,16 @@ def cloud_download(profile_id: str, payload: DownloadRequest | None = None):
         raise _http(exc) from exc
 
 
+@router.post("/api/v1/cloud/profiles/{profile_id}/detach")
+def cloud_detach(profile_id: str):
+    """Move a local profile that shares its ID with a cloud profile to a new ID, keeping its data."""
+    _require()
+    try:
+        return {"data": cloud_transfer.detach(profile_id)}
+    except (CloudError, launcher.LaunchError) as exc:
+        raise _http(exc) from exc
+
+
 @router.delete("/api/v1/cloud/profiles/{profile_id}")
 def cloud_delete(profile_id: str, workspace_id: str | None = None):
     account = _require()

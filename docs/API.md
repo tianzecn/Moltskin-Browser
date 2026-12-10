@@ -332,8 +332,9 @@ returned by `register` is shown once; without it a forgotten password cannot be 
 | POST | `/cloud/logout` | Sign out here; `server_signed_out` is false when the server was unreachable |
 | PUT | `/cloud/settings` | `{"auto_sync": true}` turns auto sync on or off for this device |
 | POST | `/cloud/sync-now` | Run an auto-sync pass now (in the background); `409 AUTO_SYNC_OFF` when it is off |
-| GET | `/cloud/profiles` | `workspaces` and the cloud profiles in each (`items[].workspace_id`) with `state` (see below) and the last auto-sync `error` |
+| GET | `/cloud/profiles` | `workspaces` and the cloud profiles in each (`items[].workspace_id`) with `state` (see below) and the last auto-sync `error`; `unsynced` lists local profiles never uploaded, each with `cloud_copy` (the cloud profile it collides with: same name, or `same_id` for a starter profile another device uploaded under the same fixed ID) or `null` |
 | POST | `/cloud/profiles/{id}/upload` | Upload this device's copy; `{"force": true}` overwrites a newer cloud revision; `{"workspace_id": "..."}` picks the space (default: where it already syncs, else personal) |
+| POST | `/cloud/profiles/{id}/detach` | Move a local profile that was never linked to the cloud but shares its ID with a cloud profile to a new ID, with all its data (the same snapshot as a sync), so the cloud copy can come here; `ALREADY_SYNCED` for a linked profile |
 | POST | `/cloud/profiles/{id}/download` | Create or overwrite the local copy; `{"confirm_cross_os": true}` for another OS; optional `workspace_id` |
 | DELETE | `/cloud/profiles/{id}?workspace_id=` | Remove the cloud copy; the local profile stays. In a team only the owner and admins may delete |
 
