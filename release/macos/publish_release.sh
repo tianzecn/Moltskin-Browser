@@ -144,6 +144,10 @@ else
 fi
 
 echo "==> Verifying public download URL returns HTTP 200..."
-curl -sIL "https://github.com/${REPO}/releases/download/${TAG}/$(basename "$DMG_PATH")" \
-  | grep -iE "^HTTP/|^content-length:"
-echo "==> Release ${TAG} published & verified!"
+DMG_URL="https://github.com/${REPO}/releases/download/${TAG}/$(basename "$DMG_PATH")"
+HTTP_STATUS="$(curl -sIL -o /dev/null -w '%{http_code}' "$DMG_URL")"
+if [[ "$HTTP_STATUS" != "200" ]]; then
+  echo "FAIL: $DMG_URL returned HTTP $HTTP_STATUS (is the repository private?)." >&2
+  exit 1
+fi
+echo "==> Release ${TAG} published & verified ($DMG_URL -> HTTP 200)."
