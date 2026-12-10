@@ -7,7 +7,7 @@
 ### เบราว์เซอร์ป้องกันการตรวจจับลายนิ้วมือระดับเคอร์เนล · สตูดิโอ AI หลายหน้าต่างแบบ Local-First
 
 <p dir="ltr">
-  <a href="https://github.com/yushui2022/Moltskin-Browser/releases"><img src="https://img.shields.io/badge/Release-v0.13.0--beta-2563eb?style=flat-square" alt="Release v0.13.0-beta"></a>
+  <a href="https://github.com/tianzecn/Moltskin-Browser/releases/tag/v0.13.1-beta"><img src="https://img.shields.io/badge/Release-v0.13.1--beta-2563eb?style=flat-square" alt="Release v0.13.1-beta"></a>
   <img src="https://img.shields.io/badge/Chromium-159.0.8154.59_(10_Orthogonal_C%2B%2B_Patches)-0f172a?style=flat-square" alt="Chromium 159.0.8154.59">
   <img src="https://img.shields.io/badge/Platform-macOS_arm64_%7C_Windows_x64_%7C_Linux_x86__64-475569?style=flat-square" alt="Platform">
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-MIT-16a34a?style=flat-square" alt="MIT License"></a>
@@ -60,7 +60,7 @@
 
 ## เริ่มต้นใช้งานอย่างรวดเร็ว
 
-- **macOS Apple Silicon (`.dmg` รับรองโดย Apple)**: ดาวน์โหลด [`Moltskin-0.13.0-beta-macOS-arm64.dmg`](https://github.com/yushui2022/Moltskin-Browser/releases/download/v0.13.0-beta/Moltskin-0.13.0-beta-macOS-arm64.dmg) ลากเข้า `Applications` แล้วเลือกภาษา **ไทย** ในการตั้งค่า
+- **macOS (`.dmg` รุ่นพรีวิว ยังไม่ผ่านการรับรองจาก Apple)**: ดาวน์โหลด [`Moltskin-0.13.1-beta-macOS-arm64.dmg`](https://github.com/tianzecn/Moltskin-Browser/releases/download/v0.13.1-beta/Moltskin-0.13.1-beta-macOS-arm64.dmg) สำหรับ Apple Silicon หรือ [`Moltskin-0.13.1-beta-macOS-x86_64.dmg`](https://github.com/tianzecn/Moltskin-Browser/releases/download/v0.13.1-beta/Moltskin-0.13.1-beta-macOS-x86_64.dmg) สำหรับ Intel แล้วลากเข้า `Applications` ครั้งแรกให้คลิกขวา → **เปิด** จากนั้นเลือกภาษา **ไทย** ในการตั้งค่า
 - **Windows 10 / 11 x64 (แบบพกพา `.zip`)**: แตกไฟล์ [`Moltskin-0.9.0-beta.2-Windows-x64.zip`](https://github.com/yushui2022/Moltskin-Browser/releases/download/v0.9.0-beta.2-windows.1/Moltskin-0.9.0-beta.2-Windows-x64.zip) แล้วเปิด `Moltskin.exe`
 - **รันจากซอร์สโค้ดและเอกสารสถาปัตยกรรม / MCP**: ดูที่ [README.md](../../README.md) และ [docs/API.md](../API.md)
 

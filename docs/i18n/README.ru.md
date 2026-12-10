@@ -7,7 +7,7 @@
 ### Нативный антидетект-браузер · Локальная мультиоконная AI-студия
 
 <p>
-  <a href="https://github.com/yushui2022/Moltskin-Browser/releases"><img src="https://img.shields.io/badge/Release-v0.13.0--beta-2563eb?style=flat-square" alt="Release v0.13.0-beta"></a>
+  <a href="https://github.com/tianzecn/Moltskin-Browser/releases/tag/v0.13.1-beta"><img src="https://img.shields.io/badge/Release-v0.13.1--beta-2563eb?style=flat-square" alt="Release v0.13.1-beta"></a>
   <img src="https://img.shields.io/badge/Chromium-159.0.8154.59_(10_Orthogonal_C%2B%2B_Patches)-0f172a?style=flat-square" alt="Chromium 159.0.8154.59">
   <img src="https://img.shields.io/badge/Platform-macOS_arm64_%7C_Windows_x64_%7C_Linux_x86__64-475569?style=flat-square" alt="Platform">
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-MIT-16a34a?style=flat-square" alt="MIT License"></a>
@@ -60,7 +60,7 @@
 
 ## Быстрый старт
 
-- **macOS Apple Silicon (подписанный Apple `.dmg`)**: Скачайте [`Moltskin-0.13.0-beta-macOS-arm64.dmg`](https://github.com/yushui2022/Moltskin-Browser/releases/download/v0.13.0-beta/Moltskin-0.13.0-beta-macOS-arm64.dmg), перетащите в `Applications` и выберите **Русский** в настройках.
+- **macOS (предварительная сборка `.dmg` без нотаризации)**: Скачайте [`Moltskin-0.13.1-beta-macOS-arm64.dmg`](https://github.com/tianzecn/Moltskin-Browser/releases/download/v0.13.1-beta/Moltskin-0.13.1-beta-macOS-arm64.dmg) для Apple Silicon или [`Moltskin-0.13.1-beta-macOS-x86_64.dmg`](https://github.com/tianzecn/Moltskin-Browser/releases/download/v0.13.1-beta/Moltskin-0.13.1-beta-macOS-x86_64.dmg) для Intel и перетащите в `Applications`. Сборка не нотаризована Apple: при первом запуске нажмите правой кнопкой → «Открыть», затем выберите **Русский** в настройках.
 - **Windows 10 / 11 x64 (портативный `.zip`)**: Распакуйте [`Moltskin-0.9.0-beta.2-Windows-x64.zip`](https://github.com/yushui2022/Moltskin-Browser/releases/download/v0.9.0-beta.2-windows.1/Moltskin-0.9.0-beta.2-Windows-x64.zip) и запустите `Moltskin.exe`.
 - **Запуск из исходников и документация MCP / API**: См. [README.md](../../README.md) и [docs/API.md](../API.md).
 

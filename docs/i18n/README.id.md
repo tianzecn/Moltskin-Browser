@@ -7,7 +7,7 @@
 ### Browser Anti-Deteksi Sidik Jari Native · Studio AI Multi-Jendela Local-First
 
 <p>
-  <a href="https://github.com/yushui2022/Moltskin-Browser/releases"><img src="https://img.shields.io/badge/Release-v0.13.0--beta-2563eb?style=flat-square" alt="Release v0.13.0-beta"></a>
+  <a href="https://github.com/tianzecn/Moltskin-Browser/releases/tag/v0.13.1-beta"><img src="https://img.shields.io/badge/Release-v0.13.1--beta-2563eb?style=flat-square" alt="Release v0.13.1-beta"></a>
   <img src="https://img.shields.io/badge/Chromium-159.0.8154.59_(10_Orthogonal_C%2B%2B_Patches)-0f172a?style=flat-square" alt="Chromium 159.0.8154.59">
   <img src="https://img.shields.io/badge/Platform-macOS_arm64_%7C_Windows_x64_%7C_Linux_x86__64-475569?style=flat-square" alt="Platform">
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-MIT-16a34a?style=flat-square" alt="MIT License"></a>
@@ -60,7 +60,7 @@
 
 ## Mulai Cepat
 
-- **macOS Apple Silicon (`.dmg` ternotarisasi Apple)**: Unduh [`Moltskin-0.13.0-beta-macOS-arm64.dmg`](https://github.com/yushui2022/Moltskin-Browser/releases/download/v0.13.0-beta/Moltskin-0.13.0-beta-macOS-arm64.dmg), seret ke `Applications`, lalu pilih **Bahasa Indonesia** di Pengaturan.
+- **macOS (`.dmg` pratinjau, belum dinotarisasi)**: Unduh [`Moltskin-0.13.1-beta-macOS-arm64.dmg`](https://github.com/tianzecn/Moltskin-Browser/releases/download/v0.13.1-beta/Moltskin-0.13.1-beta-macOS-arm64.dmg) untuk Apple Silicon atau [`Moltskin-0.13.1-beta-macOS-x86_64.dmg`](https://github.com/tianzecn/Moltskin-Browser/releases/download/v0.13.1-beta/Moltskin-0.13.1-beta-macOS-x86_64.dmg) untuk Intel, lalu seret ke `Applications`. Build ini belum dinotarisasi Apple: saat pertama kali dibuka, klik kanan → **Buka**, lalu pilih **Bahasa Indonesia** di Pengaturan.
 - **Windows 10 / 11 x64 (portabel `.zip`)**: Ekstrak [`Moltskin-0.9.0-beta.2-Windows-x64.zip`](https://github.com/yushui2022/Moltskin-Browser/releases/download/v0.9.0-beta.2-windows.1/Moltskin-0.9.0-beta.2-Windows-x64.zip) dan jalankan `Moltskin.exe`.
 - **Menjalankan dari Kode Sumber & Dokumentasi MCP / API**: Lihat [README.md](../../README.md) dan [docs/API.md](../API.md).
 

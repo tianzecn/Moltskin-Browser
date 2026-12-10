@@ -7,7 +7,7 @@
 ### Нативний антидетект-браузер · Локальна багатовіконна AI-студія
 
 <p dir="ltr">
-  <a href="https://github.com/yushui2022/Moltskin-Browser/releases"><img src="https://img.shields.io/badge/Release-v0.13.0--beta-2563eb?style=flat-square" alt="Release v0.13.0-beta"></a>
+  <a href="https://github.com/tianzecn/Moltskin-Browser/releases/tag/v0.13.1-beta"><img src="https://img.shields.io/badge/Release-v0.13.1--beta-2563eb?style=flat-square" alt="Release v0.13.1-beta"></a>
   <img src="https://img.shields.io/badge/Chromium-159.0.8154.59_(10_Orthogonal_C%2B%2B_Patches)-0f172a?style=flat-square" alt="Chromium 159.0.8154.59">
   <img src="https://img.shields.io/badge/Platform-macOS_arm64_%7C_Windows_x64_%7C_Linux_x86__64-475569?style=flat-square" alt="Platform">
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-MIT-16a34a?style=flat-square" alt="MIT License"></a>
@@ -60,7 +60,7 @@
 
 ## Швидкий старт
 
-- **macOS Apple Silicon (нотаризований Apple `.dmg`)**: Завантажте [`Moltskin-0.13.0-beta-macOS-arm64.dmg`](https://github.com/yushui2022/Moltskin-Browser/releases/download/v0.13.0-beta/Moltskin-0.13.0-beta-macOS-arm64.dmg), перетягніть у `Applications` та оберіть **Українська** в налаштуваннях.
+- **macOS (попередня збірка `.dmg` без нотаризації)**: Завантажте [`Moltskin-0.13.1-beta-macOS-arm64.dmg`](https://github.com/tianzecn/Moltskin-Browser/releases/download/v0.13.1-beta/Moltskin-0.13.1-beta-macOS-arm64.dmg) для Apple Silicon або [`Moltskin-0.13.1-beta-macOS-x86_64.dmg`](https://github.com/tianzecn/Moltskin-Browser/releases/download/v0.13.1-beta/Moltskin-0.13.1-beta-macOS-x86_64.dmg) для Intel і перетягніть у `Applications`. Збірка не нотаризована Apple: під час першого запуску натисніть правою кнопкою → «Відкрити», потім оберіть **Українська** в налаштуваннях.
 - **Windows 10 / 11 x64 (портативний `.zip`)**: Розпакуйте [`Moltskin-0.9.0-beta.2-Windows-x64.zip`](https://github.com/yushui2022/Moltskin-Browser/releases/download/v0.9.0-beta.2-windows.1/Moltskin-0.9.0-beta.2-Windows-x64.zip) і запустіть `Moltskin.exe`.
 - **Запуск із вихідного коду та документація MCP / API**: Див. [README.md](../../README.md) та [docs/API.md](../API.md).
 
