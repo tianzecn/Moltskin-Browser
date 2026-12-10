@@ -146,6 +146,68 @@ def test_start_and_reuse_service(tmp_path, monkeypatch):
             child.wait(timeout=10)
 
 
+def test_upgrade_replaces_service_left_running_by_another_version(tmp_path, monkeypatch):
+    """After an upgrade the old version's service must not keep serving the new app's panel."""
+    with socket.socket() as available:
+        available.bind(("127.0.0.1", 0))
+        port = available.getsockname()[1]
+    children = []
+    popen = subprocess.Popen
+
+    def capture(*args, **kwargs):
+        proc = popen(*args, **kwargs)
+        children.append(proc)
+        return proc
+
+    monkeypatch.setattr(subprocess, "Popen", capture)
+    try:
+        with (tmp_path / "service.log").open("w") as log:
+            open_panel.ensure_service(port, tmp_path, log)
+            assert not open_panel.replace_outdated_service(port, tmp_path)
+            assert children[0].poll() is None
+
+            monkeypatch.setattr(open_panel, "__version__", "99.0.0-next")
+            assert open_panel.replace_outdated_service(port, tmp_path)
+            children[0].wait(timeout=10)
+            assert not open_panel.service_matches(port, tmp_path)
+
+            open_panel.ensure_service(port, tmp_path, log)
+        assert len(children) == 2
+        assert children[1].poll() is None
+        assert open_panel.service_matches(port, tmp_path)
+    finally:
+        for child in children:
+            if child.poll() is None:
+                child.terminate()
+                child.wait(timeout=10)
+
+
+def test_open_manager_replaces_outdated_service_before_reusing_it(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(open_panel, "_service_health", lambda port, data: {"status": "ok", "version": "0.12.0-beta"})
+    monkeypatch.setattr(open_panel, "quit_manager", lambda port, data: calls.append(("quit", port)))
+    monkeypatch.setattr(open_panel, "_port_is_free", lambda port: True)
+
+    def stop_after_service(port, data, log):
+        calls.append(("ensure", port))
+        raise RuntimeError("stop here")
+
+    monkeypatch.setattr(open_panel, "ensure_service", stop_after_service)
+    with pytest.raises(RuntimeError, match="stop here"):
+        open_panel.open_manager(8765, tmp_path)
+    assert calls == [("quit", 8765), ("ensure", 8765)]
+
+
+def test_same_version_or_foreign_service_is_never_stopped(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(open_panel, "quit_manager", lambda port, data: calls.append(port))
+    monkeypatch.setattr(open_panel, "_service_health", lambda port, data: {"status": "ok", "version": open_panel.__version__})
+    assert not open_panel.replace_outdated_service(8765, tmp_path)
+    monkeypatch.setattr(open_panel, "_service_health", lambda port, data: None)
+    assert not open_panel.replace_outdated_service(8765, tmp_path)
+    assert calls == []
+
+
 def test_unrelated_port_never_receives_api_token(tmp_path):
     token = "test-token-only-known-to-the-launcher"
     (tmp_path / "api.token").write_text(token)

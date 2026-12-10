@@ -27,6 +27,7 @@ else:
     import macos_bundle
     import native
 
+from moltskin import __version__
 from platforms import locks as file_locks
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,7 +72,8 @@ def _exclusive_lock(handle):
         yield
 
 
-def service_matches(port: int, data: Path) -> bool:
+def _service_health(port: int, data: Path) -> dict | None:
+    """Return the health payload of the service on ``port`` if it proves it owns ``data``."""
     challenge = secrets.token_hex(16)
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=1)
     try:
@@ -81,17 +83,41 @@ def service_matches(port: int, data: Path) -> bool:
         conn.request("GET", f"/api/v1/health?panel_challenge={challenge}")
         response = conn.getresponse()
         if response.status != 200:
-            return False
+            return None
         health = json.loads(response.read(4096))
         expected = hmac.digest(token.encode(), b"moltskin-panel-v1\0" + challenge.encode(), "sha256").hex()
         if not isinstance(health, dict):
-            return False
+            return None
         proof = health.get("panel_proof")
-        return isinstance(proof, str) and hmac.compare_digest(proof.encode(), expected.encode())
+        if isinstance(proof, str) and hmac.compare_digest(proof.encode(), expected.encode()):
+            return health
+        return None
     except (OSError, ValueError, http.client.HTTPException):
-        return False
+        return None
     finally:
         conn.close()
+
+
+def service_matches(port: int, data: Path) -> bool:
+    return _service_health(port, data) is not None
+
+
+def replace_outdated_service(port: int, data: Path) -> bool:
+    """Stop this installation's service when it runs another Moltskin version.
+
+    The background service outlives the app bundle, so after an upgrade the new
+    app would otherwise keep talking to the previous version's service and show
+    its panel. Shutting it down uses the same path as Quit: running environments
+    are stopped and flushed first, then the panel window and the service exit.
+    """
+    health = _service_health(port, data)
+    if health is None or health.get("version") == __version__:
+        return False
+    quit_manager(port, data)
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and not _port_is_free(port):
+        time.sleep(0.1)
+    return True
 
 
 def _service_env(port: int, data: Path) -> dict[str, str]:
@@ -187,6 +213,7 @@ def open_manager(port: int, data: Path) -> None:
     data.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (data / "panel.lock").open("a") as lock, (data / "panel.log").open("a") as log:
         with _exclusive_lock(lock):
+            replace_outdated_service(port, data)
             ensure_service(port, data, log)
             saved_port = data / "manager-port"
             app_switch = f"--app=http://127.0.0.1:{port}/#/windows"
