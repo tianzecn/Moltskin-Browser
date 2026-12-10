@@ -8,7 +8,7 @@
 ### متصفح البصمة الرقمية المضاد للكشف · استوديو ذكاء اصطناعي متعدد النوافذ محلي بالكامل
 
 <p dir="ltr">
-  <a href="https://github.com/tianzecn/Moltskin-Browser/releases/tag/v0.13.1-beta"><img src="https://img.shields.io/badge/Release-v0.13.1--beta-2563eb?style=flat-square" alt="Release v0.13.1-beta"></a>
+  <a href="https://github.com/tianzecn/Moltskin-Browser/releases/tag/v0.13.2-beta"><img src="https://img.shields.io/badge/Release-v0.13.2--beta-2563eb?style=flat-square" alt="Release v0.13.2-beta"></a>
   <img src="https://img.shields.io/badge/Chromium-159.0.8154.59_(10_Orthogonal_C%2B%2B_Patches)-0f172a?style=flat-square" alt="Chromium 159.0.8154.59">
   <img src="https://img.shields.io/badge/Platform-macOS_arm64_%7C_Windows_x64_%7C_Linux_x86__64-475569?style=flat-square" alt="Platform">
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-MIT-16a34a?style=flat-square" alt="MIT License"></a>
@@ -61,7 +61,7 @@
 
 ## البدء السريع
 
-- **macOS (ملف `.dmg` تجريبي غير موثّق من Apple)**: حمّل [`Moltskin-0.13.1-beta-macOS-arm64.dmg`](https://github.com/tianzecn/Moltskin-Browser/releases/download/v0.13.1-beta/Moltskin-0.13.1-beta-macOS-arm64.dmg) لأجهزة Apple Silicon أو [`Moltskin-0.13.1-beta-macOS-x86_64.dmg`](https://github.com/tianzecn/Moltskin-Browser/releases/download/v0.13.1-beta/Moltskin-0.13.1-beta-macOS-x86_64.dmg) لأجهزة Intel واسحبه إلى `Applications`. هذا الإصدار غير موثّق من Apple، لذا انقر بزر الفأرة الأيمن ← **فتح** عند التشغيل الأول، ثم اختر **العربية** من الإعدادات.
+- **macOS (ملف `.dmg` تجريبي غير موثّق من Apple)**: حمّل [`Moltskin-0.13.2-beta-macOS-arm64.dmg`](https://github.com/tianzecn/Moltskin-Browser/releases/download/v0.13.2-beta/Moltskin-0.13.2-beta-macOS-arm64.dmg) لأجهزة Apple Silicon أو [`Moltskin-0.13.2-beta-macOS-x86_64.dmg`](https://github.com/tianzecn/Moltskin-Browser/releases/download/v0.13.2-beta/Moltskin-0.13.2-beta-macOS-x86_64.dmg) لأجهزة Intel واسحبه إلى `Applications`. هذا الإصدار غير موثّق من Apple، لذا انقر بزر الفأرة الأيمن ← **فتح** عند التشغيل الأول، ثم اختر **العربية** من الإعدادات.
 - **Windows 10 / 11 x64 (نسخة محمولة `.zip`)**: فك ضغط [`Moltskin-0.9.0-beta.2-Windows-x64.zip`](https://github.com/yushui2022/Moltskin-Browser/releases/download/v0.9.0-beta.2-windows.1/Moltskin-0.9.0-beta.2-Windows-x64.zip) وشغّل `Moltskin.exe`.
 - **التشغيل من المصدر ومرجع المعمارية / MCP الكامل**: راجع [README.md](../../README.md) و[docs/API.md](../API.md).
 

@@ -7,7 +7,7 @@
 ### Navegador Antidetecção Nativo · Estúdio IA Multi-Janela Local-First
 
 <p>
-  <a href="https://github.com/tianzecn/Moltskin-Browser/releases/tag/v0.13.1-beta"><img src="https://img.shields.io/badge/Release-v0.13.1--beta-2563eb?style=flat-square" alt="Release v0.13.1-beta"></a>
+  <a href="https://github.com/tianzecn/Moltskin-Browser/releases/tag/v0.13.2-beta"><img src="https://img.shields.io/badge/Release-v0.13.2--beta-2563eb?style=flat-square" alt="Release v0.13.2-beta"></a>
   <img src="https://img.shields.io/badge/Chromium-159.0.8154.59_(10_Orthogonal_C%2B%2B_Patches)-0f172a?style=flat-square" alt="Chromium 159.0.8154.59">
   <img src="https://img.shields.io/badge/Platform-macOS_arm64_%7C_Windows_x64_%7C_Linux_x86__64-475569?style=flat-square" alt="Platform">
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-MIT-16a34a?style=flat-square" alt="MIT License"></a>
@@ -60,7 +60,7 @@
 
 ## Início Rápido
 
-- **macOS (`.dmg` de pré-visualização, não notarizado)**: Baixe [`Moltskin-0.13.1-beta-macOS-arm64.dmg`](https://github.com/tianzecn/Moltskin-Browser/releases/download/v0.13.1-beta/Moltskin-0.13.1-beta-macOS-arm64.dmg) para Apple Silicon ou [`Moltskin-0.13.1-beta-macOS-x86_64.dmg`](https://github.com/tianzecn/Moltskin-Browser/releases/download/v0.13.1-beta/Moltskin-0.13.1-beta-macOS-x86_64.dmg) para Intel e arraste **`Moltskin`** para **`Applications`**. Esta versão não é notarizada pela Apple: na primeira execução, clique com o botão direito → **Abrir**; depois altere o idioma para **Português** em *Configurações → Idioma da interface*.
+- **macOS (`.dmg` de pré-visualização, não notarizado)**: Baixe [`Moltskin-0.13.2-beta-macOS-arm64.dmg`](https://github.com/tianzecn/Moltskin-Browser/releases/download/v0.13.2-beta/Moltskin-0.13.2-beta-macOS-arm64.dmg) para Apple Silicon ou [`Moltskin-0.13.2-beta-macOS-x86_64.dmg`](https://github.com/tianzecn/Moltskin-Browser/releases/download/v0.13.2-beta/Moltskin-0.13.2-beta-macOS-x86_64.dmg) para Intel e arraste **`Moltskin`** para **`Applications`**. Esta versão não é notarizada pela Apple: na primeira execução, clique com o botão direito → **Abrir**; depois altere o idioma para **Português** em *Configurações → Idioma da interface*.
 - **Windows 10 / 11 x64 (`.zip` portátil)**: Baixe [`Moltskin-0.9.0-beta.2-Windows-x64.zip`](https://github.com/yushui2022/Moltskin-Browser/releases/download/v0.9.0-beta.2-windows.1/Moltskin-0.9.0-beta.2-Windows-x64.zip), extraia e execute **`Moltskin.exe`**.
 - **Documentação completa e SDK Python**: Consulte o guia principal em inglês em [README.md](../../README.md) e [docs/API.md](../API.md).
 

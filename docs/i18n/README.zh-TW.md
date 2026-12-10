@@ -7,7 +7,7 @@
 ### 自研 Chromium 158 防關聯指紋瀏覽器 · 本機優先多視窗 AI 並行中控
 
 <p>
-  <a href="https://github.com/tianzecn/Moltskin-Browser/releases/tag/v0.13.1-beta"><img src="https://img.shields.io/badge/Release-v0.13.1--beta-2563eb?style=flat-square" alt="Release v0.13.1-beta"></a>
+  <a href="https://github.com/tianzecn/Moltskin-Browser/releases/tag/v0.13.2-beta"><img src="https://img.shields.io/badge/Release-v0.13.2--beta-2563eb?style=flat-square" alt="Release v0.13.2-beta"></a>
   <img src="https://img.shields.io/badge/Chromium-159.0.8154.59_(10_Orthogonal_C%2B%2B_Patches)-0f172a?style=flat-square" alt="Chromium 159.0.8154.59">
   <img src="https://img.shields.io/badge/Platform-macOS_arm64_%7C_Windows_x64_%7C_Linux_x86__64-475569?style=flat-square" alt="Platform">
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-MIT-16a34a?style=flat-square" alt="MIT License"></a>
@@ -60,7 +60,7 @@
 
 ## 快速開始
 
-- **macOS（未公證預覽版 `.dmg`）**：Apple Silicon 下載 [`Moltskin-0.13.1-beta-macOS-arm64.dmg`](https://github.com/tianzecn/Moltskin-Browser/releases/download/v0.13.1-beta/Moltskin-0.13.1-beta-macOS-arm64.dmg)，Intel 下載 [`Moltskin-0.13.1-beta-macOS-x86_64.dmg`](https://github.com/tianzecn/Moltskin-Browser/releases/download/v0.13.1-beta/Moltskin-0.13.1-beta-macOS-x86_64.dmg)，拖入 `Applications`。此版本未經 Apple 公證，首次啟動請在 Moltskin 上按右鍵 →「打開」，再於「設定 → 外觀與語言」切換為 **繁體中文**。
+- **macOS（未公證預覽版 `.dmg`）**：Apple Silicon 下載 [`Moltskin-0.13.2-beta-macOS-arm64.dmg`](https://github.com/tianzecn/Moltskin-Browser/releases/download/v0.13.2-beta/Moltskin-0.13.2-beta-macOS-arm64.dmg)，Intel 下載 [`Moltskin-0.13.2-beta-macOS-x86_64.dmg`](https://github.com/tianzecn/Moltskin-Browser/releases/download/v0.13.2-beta/Moltskin-0.13.2-beta-macOS-x86_64.dmg)，拖入 `Applications`。此版本未經 Apple 公證，首次啟動請在 Moltskin 上按右鍵 →「打開」，再於「設定 → 外觀與語言」切換為 **繁體中文**。
 - **Windows 10 / 11 x64（免安裝 `.zip`）**：下載 [`Moltskin-0.9.0-beta.2-Windows-x64.zip`](https://github.com/yushui2022/Moltskin-Browser/releases/download/v0.9.0-beta.2-windows.1/Moltskin-0.9.0-beta.2-Windows-x64.zip) 解壓後執行 `Moltskin.exe`。
 - **原始碼啟動與完整架構 / MCP 文件**：請參閱英文主文件 [README.md](../../README.md) 與 [docs/API.md](../API.md)。
 
